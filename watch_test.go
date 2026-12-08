@@ -3,8 +3,10 @@ package groups_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -18,6 +20,7 @@ import (
 
 // A watcher hears of every join and leave of the group it watches, on any
 // node, until it cancels or exits.
+// Guards I01, I05, I06.
 func TestWatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -37,6 +40,11 @@ func TestWatch(t *testing.T) {
 
 		join(t, sa, a, "g", p1)
 		wantChange(t, w.next(t), "g", []proc.PID{p1}, nil)
+		w.none(t)
+		join(t, sa, a, "g", p1)          // in it already
+		leave(t, sa, a, "h", p1)         // not in it
+		leave(t, sa, a, "g", idle(t, a)) // in no group
+		join(t, sb, b, "g", p2)          // on the watcher's node, in it already
 		w.none(t)
 		w.stop(t, b, "g") // the first watch goes on
 		join(t, sa, a, "g2", p1)
@@ -78,6 +86,7 @@ func TestWatch(t *testing.T) {
 
 // Watch refuses a process that cannot take the changes, a group with no
 // name, and a process of another node; a watch whose ctx ends is taken back.
+// Guards I04.
 func TestWatchRefusals(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")
@@ -152,6 +161,87 @@ func TestWatchRefusals(t *testing.T) {
 			wantChange(t, c, "g", []proc.PID{p}, nil)
 		default:
 			t.Fatal("the first watch ended with the second")
+		}
+	})
+}
+
+// A Watch whose ctx ends while the scope takes it is taken back: here the
+// scope takes it a second after the caller gave up.
+// Guards I04.
+func TestWatchGivenUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.NewWith(t, []proctest.Option{proctest.WithHooks(proc.Hooks{OnReceive: func(r proc.ReceiveInfo, md proc.Metadata) (proc.Metadata, proc.Done) {
+			if _, ok := r.Body.(*groupsv1.Watch); ok && r.Label == groups.Label {
+				time.Sleep(time.Second)
+			}
+			return md, nil
+		}})}, "a")
+		a := c.Node("a")
+		sa := start(t, a, groups.Config{})
+		errs := make(chan error, 1)
+		if _, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			ctx, cancel := context.WithTimeout(p.Context(), time.Millisecond)
+			defer cancel()
+			_, err := sa.Watch(ctx, p, "g")
+			errs <- err
+			<-p.Context().Done()
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-errs; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("a Watch past its deadline: %v", err)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if got := inspect(t, a, sa)["watchers"]; got != "0" {
+			t.Fatalf("watchers %s, after a Watch given up", got)
+		}
+	})
+}
+
+// A watcher that exits is forgotten, with every watch it had, whether it
+// joined a group before it watched or after: no change is sent to it. Its
+// Downs, as a member and as a watcher, come in either order, so there are
+// many.
+// Guards I05.
+func TestWatcherExits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var dead atomic.Int32
+		hooks := proctest.WithHooks(proc.Hooks{OnDeadLetter: func(_, _ proc.PID, body proto.Message, _ string) {
+			if _, ok := body.(*groupsv1.Changed); ok {
+				dead.Add(1)
+			}
+		}})
+		c := proctest.NewWith(t, []proctest.Option{hooks}, "a")
+		a := c.Node("a")
+		sa := start(t, a, groups.Config{})
+		var ws []*watcher
+		for i := range 32 {
+			w := watch(t, a, sa)
+			if i%2 == 0 {
+				join(t, sa, a, "k", w.pid)
+			}
+			w.start(t, a, "g")
+			w.start(t, a, "h")
+			if i%2 == 1 {
+				join(t, sa, a, "k", w.pid)
+			}
+			ws = append(ws, w)
+		}
+		for _, w := range ws {
+			exit(t, a, w.pid)
+		}
+		if got := inspect(t, a, sa)["watchers"]; got != "0" {
+			t.Fatalf("watchers %s, once all exited", got)
+		}
+		same(t, "k", sa.Members("k"))
+		p := idle(t, a)
+		join(t, sa, a, "g", p)
+		join(t, sa, a, "h", p)
+		synctest.Wait()
+		if n := dead.Load(); n != 0 {
+			t.Fatalf("%d changes sent to watchers that exited", n)
 		}
 	})
 }

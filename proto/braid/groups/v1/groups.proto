@@ -67,12 +67,14 @@ message Found {
 }
 
 // Lost is a relay telling its scope that the other node's scope did not
-// answer, or that the scope it watched is gone, and that the relay ends.
+// answer, that the scope it watched is gone, or that a send to it failed,
+// and that the relay ends.
 message Lost {
-  // The scope that is gone; unset when Hello was not answered.
+  // The scope the relay watched; unset when Hello was not answered.
   braid.proc.v1.PID scope = 1;
-  // Why: noproc when that node runs no such scope, noconnection when it
-  // cannot be reached, or the exit reason of the scope it watched.
+  // Why: noconnection when that node cannot be reached, did not answer in
+  // time, or a send to it failed; else the error of the Hello, or the exit
+  // reason of the scope it watched.
   string reason = 2;
 }
 

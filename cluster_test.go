@@ -13,6 +13,7 @@ import (
 // a node's members while it is cut off and lists them again once it is
 // back, syncs again with a scope that restarts, and tells its watcher of
 // each.
+// Guards I01, I03.
 func TestThreeNodes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b", "c")

@@ -65,11 +65,18 @@ type peer struct {
 // answering it.
 func (pr *peer) asked() bool { return pr.pinned || pr.listed }
 
-// saw records that pr's node has an incarnation of inc, and says whether
-// that is older than the newest it is known to have.
-func (pr *peer) saw(inc uint64) (older bool) {
-	pr.incarnation = max(pr.incarnation, inc)
-	return inc != 0 && inc < pr.incarnation
+// saw records that node, of peer pr, has an incarnation of inc, and says
+// whether that is older than the newest it is known to have. One newer than
+// one known starts its count of losses over: a newer incarnation is a node
+// that has not been lost, as proc's core takes it.
+func (s *scope) saw(node string, pr *peer, inc uint64) (older bool) {
+	if inc > pr.incarnation {
+		if w := s.waits[node]; w != nil && pr.incarnation != 0 {
+			w.failures = 0
+		}
+		pr.incarnation = inc
+	}
+	return inc < pr.incarnation
 }
 
 // wait is a node's backoff: it outlives the node's peer, so that a peer
@@ -78,7 +85,7 @@ type wait struct {
 	failures int         // losses in a row
 	timer    *time.Timer // asks it again; nil when nothing waits
 	seq      uint64      // the timer's, in its Retry
-	until    time.Time   // when the timer fires, or fired
+	until    time.Time   // when it is asked again, or was last asked
 	state    state       // what it was when lost
 	inc      uint64      // the newest incarnation it was known to have
 }
@@ -119,7 +126,8 @@ type scope struct {
 	watchers map[proc.PID]*watcher
 	watching map[string]map[proc.PID]struct{} // a group's watchers
 	relays   map[proc.PID]string              // a relay, and the node it is to
-	waits    map[string]*wait                 // nodes lost, by name
+	waits    map[string]*wait                 // nodes lost or forgotten, by name
+	seq      uint64                           // the last wait's: no two waits share one
 
 	mu     sync.RWMutex
 	groups map[string]map[proc.PID]struct{} // every node's members, by group
@@ -225,7 +233,7 @@ func (s *scope) reply(m proc.Msg[proto.Message], resp proto.Message, err error) 
 		}
 		_ = m.Reply(cmp.Or[proto.Message](resp, &emptypb.Empty{}), nil)
 	}
-	if m.From.Node == s.here {
+	if m.From.Node == s.here { //nomutant:conditionals-negation either way the caller gets its answer: only a dial that waits, which proctest refuses at once, tells them apart
 		answer()
 		return
 	}
@@ -322,17 +330,21 @@ func (s *scope) tell(joined bool, byGroup map[string][]uint64) {
 	}
 }
 
-// split puts ids by group into parts of about syncBudget bytes each.
+// split puts ids by group into parts of at most syncBudget bytes each, a
+// group's name and 10 bytes an id, the most an id takes; a part holds at
+// least one id, and a group once.
 func split(byGroup map[string][]uint64) [][]*groupsv1.Members {
 	var parts [][]*groupsv1.Members
 	var cur []*groupsv1.Members
 	size := 0
 	for _, group := range slices.Sorted(maps.Keys(byGroup)) {
 		for rest := byGroup[group]; len(rest) > 0; {
-			if size >= syncBudget {
+			n := (syncBudget - size - len(group)) / 10
+			if n < 1 && size > 0 {
 				parts, cur, size = append(parts, cur), nil, 0
+				continue
 			}
-			n := min(len(rest), max(1, (syncBudget-size-len(group))/10)) // an id is at most 10 bytes
+			n = min(len(rest), max(1, n))
 			cur = append(cur, &groupsv1.Members{Group: group, Ids: rest[:n]})
 			size += len(group) + 10*n
 			rest = rest[n:]
@@ -434,6 +446,9 @@ func (s *scope) reach(node string, now bool) *peer {
 	case !now && w != nil && w.timer != nil:
 		s.locked(func() { pr.state = cmp.Or(pr.state, w.state) })
 	default:
+		if w != nil && s.over(w) {
+			w.failures = 0 // not asked for long
+		}
 		s.connect(node, pr)
 	}
 	return pr
@@ -444,20 +459,22 @@ func (s *scope) reach(node string, now bool) *peer {
 func (s *scope) member(b *groupsv1.MemberEvent) {
 	node, inc := b.GetNode(), b.GetIncarnation()
 	pr := s.peers[node]
-	known := uint64(0)
-	if pr != nil {
-		known = pr.incarnation
-	}
-	if w := s.waits[node]; w != nil {
-		known = max(known, w.inc)
-	}
+	known := s.known(node, pr)
 	switch {
+	case node == "":
+		// News of no node: proc sends to none.
 	case inc != 0 && inc < known:
 		// News of an incarnation older than one the node is known to have.
-	case b.GetUp() && b.GetSelected():
+	case b.GetSelected(): // up, and taken by Select
+		if pr != nil && !pr.relay.IsZero() && known != 0 && inc > known {
+			// Its members are an older incarnation's, and its relay began
+			// while only older ones were known.
+			s.dropPeer(pr)
+			s.replace(node, pr)
+		}
 		// A newer incarnation ends its wait, as it ends the core's backoff.
 		if pr = s.declare(node, false, inc > known); pr != nil {
-			pr.saw(inc)
+			s.saw(node, pr, inc)
 		}
 	case pr == nil:
 	case !b.GetUp() && !pr.pinned:
@@ -466,6 +483,18 @@ func (s *scope) member(b *groupsv1.MemberEvent) {
 		// Not taken by Select any more, or gone though Peers names it.
 		s.unlist(node, pr)
 	}
+}
+
+// known is the newest incarnation node is known to have, by its peer pr
+// or by its wait, which outlives the peer.
+func (s *scope) known(node string, pr *peer) uint64 {
+	if pr != nil {
+		return pr.incarnation // at least its wait's: add starts it there
+	}
+	if w := s.waits[node]; w != nil {
+		return w.inc
+	}
+	return 0
 }
 
 // listing is the start of a new membership watch's list: a node it does
@@ -481,18 +510,22 @@ func (s *scope) listing() {
 func (s *scope) unlist(node string, pr *peer) {
 	pr.listed = false
 	if !pr.asked() && pr.relay.IsZero() {
-		s.locked(func() { delete(s.peers, node) })
+		s.locked(func() { delete(s.peers, node) }) // its wait knows what it did
 	}
 }
 
 func (s *scope) add(node string) *peer {
 	pr := &peer{}
+	if w := s.waits[node]; w != nil {
+		pr.incarnation = w.inc // what node's last peer knew
+	}
 	s.locked(func() { s.peers[node] = pr })
 	return pr
 }
 
 // connect starts a relay to node's scope, which says hello to it.
 func (s *scope) connect(node string, pr *peer) {
+	s.outlasted(node, pr)
 	s.waits[node].stop()
 	// A spawn fails only as the node stops, which ends the scope too.
 	a, _, _ := s.p.SpawnMonitor(relay(node, s.name, s.p.PID()), proc.LinkParent(), proc.WithLabel(RelayLabel))
@@ -520,15 +553,16 @@ func (s *scope) hello(m proc.Msg[proto.Message], from proc.PID) {
 	if node == s.here {
 		return
 	}
-	if from.Node != node {
-		from = proc.PID{} // a scope of another node's is none of node's
+	if from.Node != node || from.Incarnation > m.From.Incarnation {
+		from = proc.PID{} // a scope of another node's, or of none yet, is none of node's
 	}
 	pr := s.peers[node]
+	if from.Incarnation != 0 && from.Incarnation < s.known(node, pr) {
+		return // a late hello from an incarnation older than one it is known to have
+	}
 	switch {
-	case pr != nil && pr.saw(from.Incarnation):
-		// A late hello from an incarnation older than one it is known to have.
 	case pr == nil || pr.relay.IsZero():
-		s.reach(node, true).saw(from.Incarnation)
+		pr = s.reach(node, true)
 	case pr.reached.IsZero():
 		// Its relay is saying hello: what it finds, or its failure, is
 		// weighed against this hello then, as if the hello came after.
@@ -541,13 +575,51 @@ func (s *scope) hello(m proc.Msg[proto.Message], from proc.PID) {
 		// Its relay reaches an older scope of node's: reach this one.
 		s.replace(node, pr)
 	}
+	s.saw(node, pr, from.Incarnation)
 }
 
 // replace ends pr's relay, which reaches an older scope than one that said
-// hello, and starts another.
+// hello, or began while only older incarnations than one Membership
+// reported were known, and starts another.
 func (s *scope) replace(node string, pr *peer) {
 	_ = s.p.Exit(pr.relay, "replaced")
 	s.connect(node, pr)
+}
+
+// wait is node's wait, made if it has none: it keeps what the node's peers
+// knew, from one to the next.
+func (s *scope) wait(node string) *wait {
+	w := s.waits[node]
+	if w == nil {
+		w = &wait{until: time.Now()}
+		s.waits[node] = w
+	}
+	return w
+}
+
+// prune drops the waits of forgotten nodes over for long, so that they do
+// not pile up.
+func (s *scope) prune() {
+	maps.DeleteFunc(s.waits, func(n string, w *wait) bool {
+		return s.peers[n] == nil && s.over(w) // a forgotten node's, over for long
+	})
+}
+
+// over says whether w has been over for so long, 32 times Retry, that the
+// node, asked again only now, starts its count of losses over.
+func (s *scope) over(w *wait) bool {
+	return time.Since(w.until) > s.cfg.Retry<<maxBackoff //nomutant:conditionals-boundary a wait over exactly 32 Retries ago: either will do
+}
+
+// outlasted starts node's count of losses in a row over if pr's relay,
+// which ends, lasted longer than the wait before it.
+func (s *scope) outlasted(node string, pr *peer) {
+	if w := s.waits[node]; w != nil && w.failures > 0 && !pr.found.IsZero() {
+		if time.Since(pr.found) >= s.cfg.Retry<<min(w.failures-1, maxBackoff) { //nomutant:conditionals-boundary a relay that lasts exactly its wait: either count will do
+			w.failures = 0
+		}
+	}
+	pr.found = time.Time{}
 }
 
 // newer says whether a is a later process of its node than b: of a later
@@ -564,7 +636,7 @@ func (s *scope) wrote(node string) { s.reach(node, false) }
 // found is pr's relay reaching its scope: it is sent this one's members,
 // unless a newer scope of node's said hello meanwhile, which is reached.
 func (s *scope) found(node string, pr *peer, scope proc.PID) {
-	pr.saw(scope.Incarnation)
+	s.saw(node, pr, scope.Incarnation)
 	if newer(pr.hailed, scope) {
 		s.replace(node, pr)
 		return
@@ -594,44 +666,33 @@ func (s *scope) sync(pr *peer) {
 // watched is gone, or it could not send.
 func (s *scope) lost(node string, pr *peer, scope proc.PID, reason string) {
 	pr.relay, pr.reached = proc.PID{}, proc.PID{}
-	if !scope.IsZero() && !pr.scope.IsZero() && scope != pr.scope {
+	if !scope.IsZero() && newer(pr.scope, scope) {
 		// It watched an older scope than the one whose members these are.
 		s.connect(node, pr)
 		return
 	}
 	if hailed := pr.hailed; !hailed.IsZero() {
 		// node's scope said hello while the relay asked: as if it said it now.
-		defer func() { s.reach(node, true).saw(hailed.Incarnation) }()
+		defer func() { s.saw(node, s.reach(node, true), hailed.Incarnation) }()
 	}
 	s.dropPeer(pr)
-	longest := s.cfg.Retry << maxBackoff
-	for n, w := range s.waits {
-		if w.timer == nil && time.Since(w.until) > longest {
-			delete(s.waits, n) // over for long: it tells nothing more
-		}
-	}
-	w := s.waits[node]
-	if w == nil {
-		w = &wait{}
-		s.waits[node] = w
-	}
-	if w.failures > 0 && !pr.found.IsZero() && time.Since(pr.found) >= s.cfg.Retry<<min(w.failures-1, maxBackoff) {
-		w.failures = 0 // its relay lasted longer than the wait before it
-	}
-	pr.found = time.Time{}
+	s.prune()
+	s.outlasted(node, pr)
+	w := s.wait(node)
 	cut := reason == proc.ReasonNoConnection
 	w.state, w.inc = absent, max(w.inc, pr.incarnation)
 	if cut {
 		w.state = unreachable
 	}
 	delay := s.cfg.Retry << min(w.failures, maxBackoff)
-	w.seq, w.until = w.seq+1, time.Now().Add(delay)
+	s.seq++ //nomutant:increment-decrement a sequence need only never repeat
+	w.seq, w.until = s.seq, time.Now().Add(delay)
 	w.timer = s.after(delay, &groupsv1.Retry{Node: node, Seq: w.seq})
 	w.failures++
 	if !pr.asked() && (!cut || w.failures > maxBackoff) {
 		// It asked this one, and is gone, or was asked in vain five times:
 		// it is asked again when it writes, once its wait is over.
-		s.locked(func() { delete(s.peers, node) })
+		s.release(node, pr)
 		return
 	}
 	s.locked(func() { pr.state = w.state })
@@ -651,11 +712,10 @@ func (s *scope) locked(f func()) {
 	f()
 }
 
-// retry ends node's wait seq, if it still waits: it is asked again, or,
-// forgotten while it waited, its wait is dropped. With no node, the
-// membership watch starts again, if it waits to. Anything on the node may
-// send as the node: a retry that names no wait the scope has changes
-// nothing.
+// retry ends node's wait seq, if it still waits: it is asked again, unless
+// it was forgotten while it waited. With no node, the membership watch
+// starts again, if it waits to. Anything on the node may send as the node:
+// a retry that names no wait the scope has changes nothing.
 func (s *scope) retry(node string, seq uint64) {
 	if node == "" {
 		if s.rewatch != nil {
@@ -676,11 +736,25 @@ func (s *scope) retry(node string, seq uint64) {
 // forget drops node, which left the cluster; its wait stays, so that a
 // node that comes back as the same incarnation waits it out.
 func (s *scope) forget(node string, pr *peer) {
-	if !pr.relay.IsZero() {
+	s.prune()
+	asked := !pr.relay.IsZero()
+	if asked {
 		_ = s.p.Exit(pr.relay, proc.ReasonShutdown)
+		s.outlasted(node, pr)
 	}
 	s.dropPeer(pr)
+	if w := s.release(node, pr); asked {
+		w.until = time.Now() // asked until now
+	}
+}
+
+// release deletes node's peer pr, whose newest incarnation node's wait
+// keeps.
+func (s *scope) release(node string, pr *peer) *wait {
+	w := s.wait(node)
+	w.inc = max(w.inc, pr.incarnation)
 	s.locked(func() { delete(s.peers, node) })
+	return w
 }
 
 // dropPeer forgets pr's members.
@@ -718,7 +792,7 @@ func (s *scope) synced(from proc.PID, b *groupsv1.Sync) {
 	if b.GetMore() {
 		return
 	}
-	if pr.saw(from.Incarnation) {
+	if s.saw(from.Node, pr, from.Incarnation) {
 		pr.incoming, pr.incomingVia = nil, proc.PID{}
 		return // a Sync of an incarnation older than one it is known to have
 	}
@@ -839,11 +913,8 @@ func relay(node, name string, scope proc.PID) func(*proc.Process[proto.Message])
 		r, err := proc.Named[proto.Message](node, name).Call[*groupsv1.Hello](ctx, p, &groupsv1.Hello{Scope: scope.Proto()})
 		cancel()
 		if err != nil {
-			reason := err.Error() // it answered, and refused
-			switch {
-			case errors.Is(err, proc.ErrNoProc):
-				reason = proc.ReasonNoProc
-			case errors.Is(err, proc.ErrNoConnection), errors.Is(err, context.DeadlineExceeded):
+			reason := err.Error() // no scope, or one that refused: absent
+			if errors.Is(err, proc.ErrNoConnection) || errors.Is(err, context.DeadlineExceeded) {
 				reason = proc.ReasonNoConnection
 			}
 			return p.SendTo(scope, &groupsv1.Lost{Reason: reason})

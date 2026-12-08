@@ -446,13 +446,15 @@ func (x *Found) GetScope() *v1.PID {
 }
 
 // Lost is a relay telling its scope that the other node's scope did not
-// answer, or that the scope it watched is gone, and that the relay ends.
+// answer, that the scope it watched is gone, or that a send to it failed,
+// and that the relay ends.
 type Lost struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The scope that is gone; unset when Hello was not answered.
+	// The scope the relay watched; unset when Hello was not answered.
 	Scope *v1.PID `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
-	// Why: noproc when that node runs no such scope, noconnection when it
-	// cannot be reached, or the exit reason of the scope it watched.
+	// Why: noconnection when that node cannot be reached, did not answer in
+	// time, or a send to it failed; else the error of the Hello, or the exit
+	// reason of the scope it watched.
 	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

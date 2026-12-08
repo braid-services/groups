@@ -8,6 +8,7 @@ import (
 )
 
 // A scope is inspected with its counts, and each peer's state.
+// Guards I10.
 func TestInspect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b", "c")

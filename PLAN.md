@@ -21,7 +21,10 @@ deleted; git keeps it.
 
 Drafted 2026-12-08. Phase 0 is done: the repository, CI, and the import
 path served. Phase 1 is done: the port, its tests, and Q2 settled as D10.
-Phase 2 is next.
+Phase 2 is done once the nightly runs clean: FuzzScopes, `scripts/bugs.sh`
+with every bug caught, `docs/INVARIANTS.md`, and both mutation passes with
+each survivor killed or marked equivalent. Phase 3 is done: the README, the
+package doc, `docs/DESIGN.md` and the site's page. Phase 4 is next.
 
 ## Decisions
 

@@ -35,3 +35,60 @@ the port fixed.
   until its successor's, which the new relay's hello brings, replaces it.
   `TestUpdateOfAnEndedScope`, `TestSyncOfAnEndedScope`,
   `TestSyncPartsOverOneRelay`.
+- A relay that watched another of the node's scopes than the one whose
+  Sync counted last, and lost it, was followed at once by another, with the
+  members kept and no loss counted: right when that scope was older, but
+  not when it was newer and ended before its Sync came, so the ended
+  scope's members stayed listed. Now only an older one is followed at
+  once; a newer one's end is a loss as any. `TestLostOfANewerScope`.
+- Membership's news of a newer incarnation of a node `Select` takes
+  changed nothing while a relay to it ran: the relay kept the older
+  incarnation's scope, and, once it was lost, the node waited out its
+  `Retry`. Now the older incarnation's members are dropped and the relay
+  replaced at once. `TestNewerIncarnationWhileRelayRuns`.
+- A relay that ended other than by its loss, replaced by a newer scope's
+  hello, followed at once after an older scope, or with its node
+  forgotten, kept the node's count of losses however long it had lasted,
+  so the next loss waited as if the relays before it had failed in a row.
+  Now a relay that reached the node's scope and lasted longer than the
+  wait before it starts the count over, however it ends.
+  `TestReplacedRelayOutlastsWait`, `TestForgottenRelayOutlastsWait`.
+- A node's wait, over for 32 times `Retry`, was dropped whenever any node
+  was lost, even while a relay to it waited on its Hello. With `Retry`
+  under a 32nd of the Hello's 10s, relays that waited out hung Hellos
+  started the count over: the waits did not grow, and a node only answered
+  was never forgotten. Now the count starts over only when the node is
+  asked again once it has gone unasked for that long, not on a relay's
+  retry; a node forgotten while a relay to it runs was asked until then;
+  and only a forgotten node's wait is dropped. `TestSlowHellosBackOff`,
+  `TestHungRelayForgotten`.
+- A hello from an older incarnation of a forgotten node asked it at once.
+  A node forgotten when Membership reported it gone kept no incarnation,
+  and a peer made again for one lost started knowing none, so such a hello
+  counted even while its relay asked. Now a node's wait keeps its newest
+  incarnation however it was forgotten, until the wait is dropped, and a
+  new peer starts at it. `TestForgottenOlderHello`, `TestGoneOlderHello`,
+  `TestRevivedOlderHello`, `TestGoneWaitDropped`.
+- A `Retry` over a 32nd of the longest `time.Duration` overflowed once
+  doubled, and the scope asked a lost node again at once, over and over.
+  Now `Start` takes the longest that does not. `TestLongestRetry`.
+- A `Retry` that came after its wait was dropped could end a later wait of
+  the same node, whose sequence started over. Now every wait of a scope
+  has a sequence of its own. `TestStaleRetry`.
+- `Start` took an empty name in `Peers`, and a scope asked a nameless
+  member `Membership` reported: proc sends to no such node, and the wait's
+  `Retry`, naming no node, was taken for the membership watch's. Now
+  `Start` refuses the name, and the news changes nothing. `TestRefusals`,
+  `TestNamelessMember`.
+- A restarted node kept its older incarnation's count of losses: news of
+  the newer one, or a hello from its scope, asked it at once, but its next
+  loss waited as long as the old count said, up to 32 times `Retry`. Now
+  learning of an incarnation newer than one known, from a report `Select`
+  takes, a hello, the scope a relay finds or a Sync, starts the count
+  over, as proc's core forgets a node's backoff when it comes back.
+  `TestHungRelayReplaced`, `TestHelloStartsCountOver`,
+  `TestFoundStartsCountOver`.
+- A hello naming a scope of a newer incarnation than its sender's was taken
+  as the node's: it replaced the relay, and the node's Syncs were then
+  dropped as older. Now such a scope is none of the node's.
+  `TestFutureHello`.

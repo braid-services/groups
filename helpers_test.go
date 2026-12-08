@@ -306,6 +306,13 @@ func (m *members) emit(mb proc.Member, up bool) {
 	}
 }
 
+// running is how many watches run.
+func (m *members) running() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.watches)
+}
+
 // vanish takes name out of what a new watch lists, telling no watch.
 func (m *members) vanish(name string) {
 	m.mu.Lock()
@@ -317,13 +324,13 @@ func (m *members) vanish(name string) {
 func (m *members) end(ch chan proc.MemberEvent) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i, w := range m.watches {
-		if ch == nil || w == ch {
+	ended := func(w chan proc.MemberEvent) bool { return ch == nil || w == ch }
+	for _, w := range m.watches {
+		if ended(w) {
 			close(w)
-			m.watches = slices.Delete(m.watches, i, i+1)
-			return
 		}
 	}
+	m.watches = slices.DeleteFunc(m.watches, ended)
 }
 
 func selected(name string) proc.Member {

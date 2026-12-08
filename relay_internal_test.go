@@ -14,6 +14,7 @@ import (
 
 // A relay that cannot send what its scope gives it ends with a Lost of the
 // scope it reached: the other side is missing what it could not send.
+// Guards I03.
 func TestRelayThatCannotSend(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := proctest.New(t, "a", "b")

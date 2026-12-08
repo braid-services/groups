@@ -1,0 +1,35 @@
+# Mutants of the package that scripts/mutate.sh reports as living and that
+# are equivalent: nothing observable changes, or only which of the errors
+# the package's contract allows comes back. One a line, "key  why it is
+# equivalent", the key as the script prints it: the first 16 hex digits of
+# the SHA-1 of the file's name, the lines the mutant changes with two lines
+# around them, and the lines that replace them, with no line numbers. A
+# mutant whose hash an earlier one in the same file has, in line order,
+# gets "-n" appended, n counting from 2. An edit to those lines makes a new
+# key, and the survivor is judged again. The script never removes a defer
+# or go statement, a :=, a send or a return, or a statement directly in a
+# select case, but it empties a whole branch, those included. gremlins'
+# equivalent mutants are marked on their line instead: //nomutant:<type>
+# <reason>.
+
+# Replies: proc's Reply to a message that is no call does nothing, and
+# returns ErrNotCall; the answer is the same from any process.
+bf513f98d389fe0a  scope.go reply: a message that is no call is answered with nothing, here or from a process spawned for it
+6b6513cd37aaf03c  scope.go reply: a caller of this node answered from a process of its own gets the same answer
+
+# Waits: connect stops a node's timer as it starts a relay to it, lost
+# starts one as the relay ends, and retry, which the timer sends, stops it
+# and connects the node if its peer is still there. So a peer has a relay
+# or a running timer, never both, and a timer that runs ends in the future.
+ad1ab8a59f6b6fef  scope.go retry: a wait with no timer has no peer without a relay to connect
+8076596292bca09c  scope.go retry: a wait's timer runs only while its peer has no relay
+4cfa3ef5393d84f3  scope.go updated: a peer with no relay waits, so wrote changes nothing, and its scope is zero, so the Update is dropped either way
+97677ec6a594d2e2  scope.go member: a peer with no relay waits, its members dropped as it was lost, so dropPeer does nothing, and replace starts a relay, which declare, told of a newer incarnation, does as well
+
+# Fences and Downs implied by what came before.
+75e044acfed6e725  scope.go synced: a part that is not a first counts only over incomingVia, which the first took only if no older than via, and is not older than itself
+c47815d5da8541d6  scope.go down: a Down of a watcher's PID with another ref is its member monitor's, which joined took first; Demonitor leaves none (proc's I37)
+
+# The rest.
+b219df0a9bf7b32f  scope.go down: a log record only
+ada86e5c961c5aa2  scope.go relay: the hello's context is the relay's child, ended with the relay or at helloTimeout: only its timer is kept longer

@@ -74,8 +74,26 @@ The gate, as CI runs it. Run it before committing:
 
 ```sh
 test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run ./... \
-  && go test -race -count=1 ./...
+  && scripts/invariants.sh && go test -race -count=1 ./...
 ```
+
+CI also checks, and so does a change that touches them before it is
+committed: that `buf lint` passes and `buf generate` changes no
+`.pb.go`, and that `third_party`'s `proc.proto` is that of the proc
+`go.mod` requires; coverage at 100%, which prints nothing when no
+statement is left unrun; and that each bug of `scripts/bugs.sh`, put
+back, fails a test:
+
+```sh
+go test -count=1 -coverprofile=cover.out . >/dev/null \
+  && awk 'NR > 1 && $2 > 0 { runs[$1] += $NF } END { for (b in runs) if (runs[b] == 0) print b }' cover.out
+scripts/bugs.sh
+```
+
+The nightly runs the suite many times over, `FuzzScopes` for 45 minutes,
+and `scripts/bugs.sh fuzz` for each bug the fuzzer is to find; the weekly
+mutation passes report each survivor not marked equivalent
+(`testdata/mutation/equivalent.txt`, or `//nomutant:` on its line).
 
 To work on groups with proc, a `go.work` (ignored by git) in this
 directory with `use . ../proc` builds against the checkout beside it.

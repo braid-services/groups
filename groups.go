@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"sync/atomic"
@@ -52,7 +53,7 @@ type Config struct {
 	// their groups. Default DefaultScope.
 	Scope string
 	// Peers are nodes asked for their members from the start, whatever
-	// Membership reports.
+	// Membership reports, by name; none may be empty.
 	Peers []string
 	// Membership reports the nodes of the cluster: each one it reports up
 	// that Select takes is asked for its members, and each one it reports
@@ -68,7 +69,8 @@ type Config struct {
 	// Retry is how long after a node could not be reached, or ran no such
 	// scope, it is asked again, doubling with each loss in a row up to 32
 	// times as long, and how long after the membership watch ends it is
-	// started again. Default 1s.
+	// started again. Default 1s; at most a 32nd of the longest
+	// time.Duration, about 9 years, so that 32 times it is one too.
 	Retry time.Duration
 }
 
@@ -84,9 +86,13 @@ type Scope struct {
 // The groups of a scope that ended are empty, and its processes left them.
 func Start(n *proc.Node, cfg Config) (*Scope, error) {
 	cfg.Scope = cmp.Or(cfg.Scope, DefaultScope)
+	if slices.Contains(cfg.Peers, "") {
+		return nil, fmt.Errorf("groups: start scope %s: an empty name in Peers", cfg.Scope)
+	}
 	if cfg.Retry <= 0 {
 		cfg.Retry = time.Second
 	}
+	cfg.Retry = min(cfg.Retry, time.Duration(math.MaxInt64)>>maxBackoff)
 	s := newScope(n, cfg)
 	a, err := n.Spawn(s.run, proc.WithName(s.name), proc.WithLabel(Label), proc.WithInspect(s.inspect))
 	if err != nil {
