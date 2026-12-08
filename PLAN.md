@@ -19,7 +19,8 @@ deleted; git keeps it.
 
 ## Status
 
-Drafted 2026-12-08. Q1 is settled before Phase 0, which is next.
+Drafted 2026-12-08; Q1 settled as D9. Phase 0 is next, once the plan is
+reviewed.
 
 ## Decisions
 
@@ -32,7 +33,8 @@ Drafted 2026-12-08. Q1 is settled before Phase 0, which is next.
 | D5 | No `Query`: proc has no `WithQuery` (inspect's Q1). A scope's inspect map counts its groups, members, watchers and peers by state, which the Inspector's `GetProcess` serves. `Query`, `Report`, `Group` and `Peer` leave the wire | A console sees each scope's counts, and no member lists (Q2) |
 | D6 | Adapted to proc's API: <br>• `SendAfter` is gone: a wait is a `time.AfterFunc` that sends `Retry` as the node, as proc's `Process` doc prescribes for a goroutine. The scope heeds a `Retry` only from its node's PID, with the wait's sequence <br>• `CallTo` is `AddrOf(...).Call` and `Named(...).Call` <br>• `Node.Name()` is `Node.ID().Name` <br>• errors and reasons keep their names (`ErrNoProc`, `ErrType`, `ReasonNoConnection`) | No proc change for these |
 | D7 | Verified on its own, as pubsub is: a test per behaviour; a fuzz target over a `proctest` cluster that checks, once it settles, that every scope's copy is the union of each node's own members, and that a watcher's `Members` with its `Changed` adds up to the copy. Joins, leaves, exits, partitions, restarts and membership events come in any order. `docs/INVARIANTS.md` with **Guards** and the proc invariants each promise **Builds on**; coverage at 100%; mutation testing in two passes; bugs put back (`scripts/bugs.sh`) | No `spec/`, no pure core. A model comes if a bug put back escapes the fuzzer |
-| D8 | The first tag is v0.1.0, requiring proc v0.2.1, or the proc release Q1 calls for | Never tag a version not meant to exist, as the proxy keeps it |
+| D8 | The first tag is v0.1.0, requiring proc v0.2.1 | Never tag a version not meant to exist, as the proxy keeps it |
+| D9 | `Config.Membership` is explicit: unset, a scope asks only `Peers` and the nodes that ask it. grpcproc's scope fell back to the node's own `Membership`, which proc's `Node` does not expose, and none is added | No proc release. The README says to pass the node's `Membership`, and `CHANGES.md` tells grpcproc's users who left it unset to pass it |
 
 ## Open questions
 
@@ -41,7 +43,6 @@ settles it, and moves to the decisions once settled.
 
 | # | Question | Default | Settled in |
 |---|---|---|---|
-| Q1 | grpcproc's scope watched the node's own `Membership` when `Config.Membership` was unset. proc's `Node` does not expose its `Membership`. Does groups require it in its `Config`, or does proc add `Node.Membership()`? | groups' `Config.Membership` is explicit: unset, a scope asks only `Peers` and the nodes that ask it. The README says to pass the node's. No proc release | Phase 0 |
 | Q2 | A console that lists a group's members needs more than counts. Does a scope answer a request for them, through proc or a service of its own? | Not in v0.1.0: counts in the inspect map | Phase 1 |
 
 ## Phase 0: bootstrap
@@ -102,7 +103,7 @@ neither mutation pass leaves a survivor unexplained.
 ## Phase 3: documentation
 
 - The README: scopes, joining and leaving, reading and watching, between
-  nodes, inspection, what passing the node's `Membership` does (Q1).
+  nodes, inspection, what passing the node's `Membership` does (D9).
 - The package doc.
 - `docs/DESIGN.md`, from grpcproc's section, with D5 and D6.
 - The site's page for the module, `src/docs/groups.md`.
