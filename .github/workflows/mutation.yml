@@ -29,9 +29,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+      # Each mutant's timeout is five times gremlins' first, timed run of the
+      # tests, which is to time the tests and not their build.
+      - name: Build the tests
+        run: go test -count=1 -cover -run '^$' .
       # Exits 10 on a survivor whose line has no //nomutant:<type> <reason>.
       # The root package alone: '/' excludes the generated code's files.
+      # Below the job's timeout, so that a run that hangs keeps its log.
       - name: Flip operators
+        timeout-minutes: 30
         run: >-
           go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash
           --exclude-files / --timeout-min 60s
