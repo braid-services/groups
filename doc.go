@@ -2,6 +2,6 @@
 // pg: named sets of processes, on any node, that any process can list and
 // watch.
 //
-// It is being ported from floatdrop/grpcproc's groups package, and nothing
-// is usable yet.
+// It is ported from floatdrop/grpcproc's groups package, and no version is
+// tagged yet.
 package groups

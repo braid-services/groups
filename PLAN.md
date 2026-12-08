@@ -19,8 +19,9 @@ deleted; git keeps it.
 
 ## Status
 
-Drafted 2026-12-08; Q1 settled as D9. Phase 0 is next, once the plan is
-reviewed.
+Drafted 2026-12-08. Phase 0 is done: the repository, CI, and the import
+path served. Phase 1 is done: the port, its tests, and Q2 settled as D10.
+Phase 2 is next.
 
 ## Decisions
 
@@ -29,21 +30,21 @@ reviewed.
 | D1 | Module `braid.services/groups`, package `groups` at its root. The repository is github.com/braid-services/groups, MIT, and braid.services serves the import path | The site's `src/modules.ts` lists the module, as a prerelease until v0.1.0, and `src/content/strands.ts` no longer does |
 | D2 | The design carries over: a scope per node, registered as `groups/<scope>`, with every node's members in a copy that `Members`, `Local` and `Groups` read under a lock. A relay per peer, so that a send or a monitor waiting for a dial holds up the relay alone; proc's sends, monitors and replies still wait for one (`Process.SendTo`, `Msg.Reply`). A reply to another node's caller comes from a process of its own. Hello is a call by name, followed by a Sync, then Updates, in parts of about 32 KiB. `Peers`, `Membership` and `Select` work as before, with the backoff per node and the fencing of older incarnations | grpcproc's README and its DESIGN section are Phase 1's checklist. Its 21 tests carry over as Phase 1's first, but for `TestQuery` (D5) |
 | D3 | The wire is fresh: `braid.groups.v1`. It imports `braid.proc.v1` for the PID from a copy under `third_party`, as pubsub's does. It is not compatible with grpcproc's, which no braid node speaks | `CHANGES.md` says how to move from grpcproc's groups |
-| D4 | Dependencies: the standard library, braid.services/proc and protobuf; for the tests, proc's `proctest` | What groups needs of proc is changed there, not worked around here |
-| D5 | No `Query`: proc has no `WithQuery` (inspect's Q1). A scope's inspect map counts its groups, members, watchers and peers by state, which the Inspector's `GetProcess` serves. `Query`, `Report`, `Group` and `Peer` leave the wire | A console sees each scope's counts, and no member lists (Q2) |
+| D4 | Dependencies: the standard library, braid.services/proc and protobuf; for the tests, proc's `proctest`, and gRPC's `bufconn` for `TestScale`'s nodes, whose buffers `proctest` would make too large | What groups needs of proc is changed there, not worked around here |
+| D5 | No `Query`: proc has no `WithQuery` (inspect's Q1). A scope's inspect map counts its groups, members, watchers and peers by state, which the Inspector's `GetProcess` serves. `Query`, `Report`, `Group` and `Peer` leave the wire | A console sees each scope's counts, and no member lists (D10) |
 | D6 | Adapted to proc's API: <br>• `SendAfter` is gone: a wait is a `time.AfterFunc` that sends `Retry` as the node, as proc's `Process` doc prescribes for a goroutine. The scope heeds a `Retry` only from its node's PID, with the wait's sequence <br>• `CallTo` is `AddrOf(...).Call` and `Named(...).Call` <br>• `Node.Name()` is `Node.ID().Name` <br>• errors and reasons keep their names (`ErrNoProc`, `ErrType`, `ReasonNoConnection`) | No proc change for these |
 | D7 | Verified on its own, as pubsub is: a test per behaviour; a fuzz target over a `proctest` cluster that checks, once it settles, that every scope's copy is the union of each node's own members, and that a watcher's `Members` with its `Changed` adds up to the copy. Joins, leaves, exits, partitions, restarts and membership events come in any order. `docs/INVARIANTS.md` with **Guards** and the proc invariants each promise **Builds on**; coverage at 100%; mutation testing in two passes; bugs put back (`scripts/bugs.sh`) | No `spec/`, no pure core. A model comes if a bug put back escapes the fuzzer |
 | D8 | The first tag is v0.1.0, requiring proc v0.2.1 | Never tag a version not meant to exist, as the proxy keeps it |
 | D9 | `Config.Membership` is explicit: unset, a scope asks only `Peers` and the nodes that ask it. grpcproc's scope fell back to the node's own `Membership`, which proc's `Node` does not expose, and none is added | No proc release. The README says to pass the node's `Membership`, and `CHANGES.md` tells grpcproc's users who left it unset to pass it |
+| D10 | No request for a group's members in v0.1.0. Besides its counts, a scope's inspect map lists each peer's state under `peer <node>`, as `Query`'s peers did. Anything on a node may send as the node, so a `Retry` counts only when it names a wait the scope has: from its node's PID, the node waited on and the wait's sequence, or, with no node, a membership watch that waits to start again | A console reads each scope's groups, members and watchers as counts, and its peers by name and state. The map grows with the scope's nodes, tens to a few thousand |
+| D11 | A scope that restarts while its node runs keeps the node's incarnation, so Syncs and Updates are fenced by the relay they come over, not the incarnation: a Sync counts over a relay no older than the one the last came over, its parts over the relay of its first, and an Update over the relay of the Sync that counted. The fence lasts as long as the node's peer: one forgotten and asked again takes the first Sync that comes, until its scope's own, which the new relay's hello brings. Found by the fuzzer in Phase 2's first runs, and a fix of grpcproc's (`CHANGES.md`) | It rests on a node's process ids growing in spawn order, as `newer` did already: proc's `nextID` keeps it, and proc does not promise it yet. DESIGN is to name it, and proc's PID doc to say so |
 
 ## Open questions
 
 A question goes here with its default until decided and the phase that
 settles it, and moves to the decisions once settled.
 
-| # | Question | Default | Settled in |
-|---|---|---|---|
-| Q2 | A console that lists a group's members needs more than counts. Does a scope answer a request for them, through proc or a service of its own? | Not in v0.1.0: counts in the inspect map | Phase 1 |
+None is open.
 
 ## Phase 0: bootstrap
 
@@ -69,7 +70,6 @@ module outside the repository.
   relay test and `TestScale` too.
 - scope.go read against grpcproc's README and DESIGN, claim by claim. Each
   finding is fixed, with a test, and listed in `CHANGES.md`.
-- Q2 settled.
 
 Done when every behaviour of the original that D2 keeps has a test,
 coverage is 100% in CI, and a three-node `proctest` cluster:
@@ -123,5 +123,5 @@ The site's prerelease note goes.
 
 ## After
 
-- A request for a group's members, if a console needs one (Q2).
+- A request for a group's members, if a console needs one (D10).
 - Global names (proc's `Names`) kept in a scope, if no store serves them.

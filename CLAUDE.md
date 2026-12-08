@@ -35,9 +35,10 @@ in what order, until v0.1.0.
   `slices.Contains`, `slices.SortFunc`, `maps.Keys`, `cmp.Or`, `errors.Join`,
   `sync.OnceValue`. If a builtin or stdlib function does it, call it.
 - **Dependencies are the standard library, braid.services/proc and
-  protobuf**; for the tests, proc's `proctest`. What groups needs of proc
-  is changed there, in github.com/braid-services/proc, not worked around
-  here.
+  protobuf**; for the tests, proc's `proctest`, and gRPC's `bufconn` for
+  `TestScale`'s nodes, whose buffers `proctest` would make too large. What
+  groups needs of proc is changed there, in github.com/braid-services/proc,
+  not worked around here.
 - **Names on the wire say `braid`, names seen from Go say `groups`:** the
   proto package `braid.groups.v1`; error prefixes `groups: `.
 - **Comments are short.** State what the code does or which invariant it
