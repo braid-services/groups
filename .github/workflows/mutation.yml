@@ -35,13 +35,17 @@ jobs:
         run: go test -count=1 -cover -run '^$' .
       # Exits 10 on a survivor whose line has no //nomutant:<type> <reason>.
       # The root package alone: '/' excludes the generated code's files.
-      # Below the job's timeout, so that a run that hangs keeps its log.
+      # Below the job's timeout, so that a run that hangs keeps its log. Each
+      # process gets at most 3 GiB, one worker per CPU: a mutant whose loop
+      # never ends, appending, fails its tests out of memory instead of
+      # taking the runner's.
       - name: Flip operators
         timeout-minutes: 30
-        run: >-
-          go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash
-          --exclude-files / --timeout-min 60s
-          --threshold-efficacy 100 --output mutation.json .
+        run: |
+          ulimit -v 3145728
+          go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0 unleash \
+            --exclude-files / --timeout-min 60s \
+            --threshold-efficacy 100 --output mutation.json .
       - name: Print the survivors
         if: failure()
         run: >-
