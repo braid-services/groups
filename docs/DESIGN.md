@@ -179,3 +179,10 @@ return, holds its scope's name, counts its groups, members, local members,
 watchers and peers by state, and names each peer's state under `peer
 <node>` (I10). A group's members are read with `Members`, on any node of
 the scope.
+
+## What is left open
+
+- A request for a group's members, if a console needs one: the inspect map
+  counts them, and lists no member.
+- proc's global names ([`Names`](https://pkg.go.dev/braid.services/proc#Names))
+  kept in a scope, for an installation with no store to serve them.

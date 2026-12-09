@@ -17,10 +17,9 @@ go get braid.services/groups
 
 Go 1.27.1 or later, as for proc.
 
-**Pre-release.** No version is tagged yet: v0.1.0 comes once
-[PLAN.md](PLAN.md) is done. Until 1.0 a minor release may change the API
-and the wire; [CHANGES.md](CHANGES.md) says how to move from
-floatdrop/grpcproc v0.17.0's `groups` package.
+**Pre-1.0.** Until 1.0 a minor release may change the API and the wire;
+[CHANGES.md](CHANGES.md) says what changed and how to move, from
+floatdrop/grpcproc v0.17.0's `groups` package included.
 
 ```go
 // every node that takes part runs the scope, with the node's Membership

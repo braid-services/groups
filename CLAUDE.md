@@ -8,8 +8,8 @@ node, that any process can list and watch. A process joins on its own
 node, and every node that runs the same scope learns of it.
 
 It is ported from floatdrop/grpcproc v0.17.0's groups package; grpcproc
-is frozen: nothing is fixed there. [PLAN.md](PLAN.md) says what comes and
-in what order, until v0.1.0.
+is frozen: nothing is fixed there. [RELEASING.md](RELEASING.md) says how a
+release is made.
 
 ## Working rules
 

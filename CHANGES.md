@@ -1,16 +1,35 @@
-# Changes from grpcproc's groups
+# Changes
 
-`braid.services/groups` is the groups package of floatdrop/grpcproc
-v0.17.0, on braid.services/proc. This says how to move from it, and what
-the port fixed.
+## v0.1.0 (2026-12-09)
 
-## Moving
+The first release of `braid.services/groups`: process groups for
+braid.services/proc, after Erlang's `pg`. Named sets of processes on any
+node, which every node of a scope lists from its own copy and any process
+can watch.
 
-- Import `braid.services/groups`. The API is the same, with proc's types
-  for grpcproc's: `Start` takes a `*proc.Node`, `Join` and `Leave` a
-  `proc.Caller` and `proc.PID`s, `Watch` a `*proc.Process[M]`, and
-  `Config.Membership` and `Config.Select` a `proc.Membership` and a
-  `proc.Member`.
+It is pre-1.0: a minor release may break the API or the wire, and its
+notes say how to move. It requires proc v0.3.0.
+
+```sh
+go get braid.services/groups@v0.1.0
+```
+
+[pkg.go.dev/braid.services/groups](https://pkg.go.dev/braid.services/groups)
+has the API, [docs/DESIGN.md](docs/DESIGN.md) why each part is as it is,
+and [docs/INVARIANTS.md](docs/INVARIANTS.md) what the package promises.
+
+### Moving from floatdrop/grpcproc v0.17.0
+
+The package is `github.com/floatdrop/grpcproc/groups` at v0.17.0, ported.
+To move:
+
+- Import `braid.services/groups` for
+  `github.com/floatdrop/grpcproc/groups`, and
+  `braid.services/groups/proto/braid/groups/v1` for its `groupsv1`. The
+  API is the same, with proc's types for grpcproc's: `Start` takes a
+  `*proc.Node`, `Join` and `Leave` a `proc.Caller` and `proc.PID`s,
+  `Watch` a `*proc.Process[M]`, and `Config.Membership` and
+  `Config.Select` a `proc.Membership` and a `proc.Member`.
 - Set `Config.Membership`. Left unset, a grpcproc scope used the node's
   own; this one asks only `Peers`, and the nodes that ask it. Pass the
   `Membership` the node was configured with to keep asking every node.
@@ -22,7 +41,9 @@ the port fixed.
   `peer <node>`. A group's members are `Members`, `Local` and `Groups`, on
   any node of the scope.
 
-## Fixed
+### Fixed
+
+What the port fixed of grpcproc's groups.
 
 - A scope that restarts while its node runs keeps the node's incarnation,
   and its peers took what it sent before it ended as their copy of its
