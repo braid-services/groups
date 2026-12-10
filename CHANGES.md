@@ -1,5 +1,25 @@
 # Changes
 
+## v0.4.0 (2026-12-10)
+
+For braid.services/proc v0.4.1, whose wire is v0.4.0's: a cluster moves
+to it all at once. groups' API and `braid.groups.v1` are v0.1.0's. From
+this release, groups' minor version is proc's, and there is no v0.2 or
+v0.3.
+
+```sh
+go get braid.services/groups@v0.4.0
+```
+
+### Breaking
+
+- Requires braid.services/proc v0.4.1. proc v0.4.0 changed the wire: a
+  node of proc v0.4 and one of an earlier release refuse each other's
+  links. Stop the cluster and start it again on v0.4, or start v0.4
+  nodes as a cluster of their own and move the work to it, as [proc's
+  notes](https://github.com/braid-services/proc/blob/v0.4.0/CHANGES.md#v040-2026-12-10)
+  say.
+
 ## v0.1.0 (2026-12-09)
 
 The first release of `braid.services/groups`: process groups for
