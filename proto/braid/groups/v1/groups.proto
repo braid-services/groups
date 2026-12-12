@@ -5,7 +5,7 @@ syntax = "proto3";
 
 package braid.groups.v1;
 
-import "braid/proc/v1/proc.proto";
+import "braid/proc/v1/pid.proto";
 
 option go_package = "braid.services/groups/proto/braid/groups/v1;groupsv1";
 

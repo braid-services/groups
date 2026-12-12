@@ -854,7 +854,7 @@ var File_braid_groups_v1_groups_proto protoreflect.FileDescriptor
 
 const file_braid_groups_v1_groups_proto_rawDesc = "" +
 	"\n" +
-	"\x1cbraid/groups/v1/groups.proto\x12\x0fbraid.groups.v1\x1a\x18braid/proc/v1/proc.proto\"D\n" +
+	"\x1cbraid/groups/v1/groups.proto\x12\x0fbraid.groups.v1\x1a\x17braid/proc/v1/pid.proto\"D\n" +
 	"\x04Join\x12\x14\n" +
 	"\x05group\x18\x01 \x01(\tR\x05group\x12&\n" +
 	"\x04pids\x18\x02 \x03(\v2\x12.braid.proc.v1.PIDR\x04pids\"E\n" +

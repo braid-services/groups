@@ -1,5 +1,31 @@
 # Changes
 
+## v0.5.0 (2026-12-12)
+
+For braid.services/proc v0.5.0, whose wire is new: a cluster moves to it all
+at once. groups' API and the messages of `braid.groups.v1` are v0.4.0's.
+
+```sh
+go get braid.services/groups@v0.5.0
+```
+
+### Breaking
+
+- Requires braid.services/proc v0.5.0. proc v0.5.0 changed the wire: a node
+  of proc v0.5 and one of an earlier release refuse each other's links. Stop
+  the cluster and start it again on v0.5, or start v0.5 nodes as a cluster
+  of their own and move the work to it. [proc's
+  notes](https://github.com/braid-services/proc/blob/v0.5.0/CHANGES.md#v050-2026-12-12)
+  list what else it breaks.
+- `groups.proto` imports `PID` from `braid/proc/v1/pid.proto`, where proc
+  v0.5.0 moved it: a program that compiles `groups.proto` itself gives that
+  file too. The messages are as they were.
+
+### Fixed
+
+- With groups v0.4.0 and proc v0.5.0, a gRPC reflection client cannot
+  resolve `groups.proto`'s descriptor. With v0.5.0 of both it can.
+
 ## v0.4.0 (2026-12-10)
 
 For braid.services/proc v0.4.1, whose wire is v0.4.0's: a cluster moves
