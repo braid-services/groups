@@ -144,6 +144,9 @@ local members (`local`), watchers and peers, and peers in each state
 (`peers synced`, say), and gives each peer's state under `peer <node>`:
 `syncing`, `synced`, `absent` or `unreachable`.
 
+The guide is [Process groups](https://braid.services/docs/groups) on
+braid.services.
+
 [docs/DESIGN.md](docs/DESIGN.md) says why it works as it does, and
 [docs/INVARIANTS.md](docs/INVARIANTS.md) what it promises and which tests
 hold it to that.
