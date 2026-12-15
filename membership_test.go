@@ -66,6 +66,91 @@ func TestMembership(t *testing.T) {
 	})
 }
 
+// The caller may reuse Peers as soon as Start returns.
+// Guards I07.
+func TestStartCopiesPeers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b", "c")
+		a := c.Node("a")
+		cfg := peers("b")
+		sa := start(t, a, cfg)
+		cfg.Peers[0] = "c"
+		synctest.Wait()
+		wantPeers(t, a, sa, "b absent")
+	})
+}
+
+// A new list or a report Select skips cannot cancel a retry owed to b.
+// Guards I01, I03, I07.
+func TestReverseRetry(t *testing.T) {
+	for _, event := range []string{"relist", "unselected", "deselected", "rediscovered"} {
+		t.Run(event, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := proctest.New(t, "a", "b")
+				a, b := c.Node("a"), c.Node("b")
+				mem := &members{}
+				sa := start(t, a, groups.Config{Membership: mem, Select: takesSelected})
+				sb := start(t, b, peers("a"))
+				pa, pb := idle(t, a), idle(t, b)
+				join(t, sb, b, "g", pb)
+				synctest.Wait()
+				same(t, "before the loss", sa.Members("g"), pb)
+
+				switch event {
+				case "relist":
+					mem.end(nil) // rewatch halfway through the retry below
+				case "deselected":
+					mem.emit(selected("b"), true)
+				case "rediscovered":
+					mem.emit(selected("b"), false)
+					synctest.Wait()
+					mem.emit(selected("b"), true) // b answers with a Sync, not another Hello
+				}
+				synctest.Wait()
+				wantPeers(t, a, sa, "b synced")
+				time.Sleep(time.Second / 2)
+				exit(t, a, relays(a)[0]) // b's relay still watches a
+				wantPeers(t, a, sa, "b unreachable")
+				if event != "relist" {
+					mem.emit(proc.Member{Name: "b"}, true)
+				}
+				join(t, sa, a, "g", pa)
+				time.Sleep(time.Second)
+				synctest.Wait()
+				same(t, "a after retry", sa.Members("g"), pa, pb)
+				same(t, "b after retry", sb.Members("g"), pa, pb)
+			})
+		})
+	}
+}
+
+// A write while a waits for b's scope keeps the retry due even if
+// Select stops taking b.
+// Guards I03, I07.
+func TestWriteWhileWaiting(t *testing.T) {
+	for _, write := range []proto.Message{&groupsv1.Update{}, &groupsv1.Sync{First: true}} {
+		t.Run(string(proto.MessageName(write)), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := proctest.New(t, "a", "b")
+				a, b := c.Node("a"), c.Node("b")
+				mem := &members{up: []proc.Member{selected("b")}}
+				sa := start(t, a, groups.Config{Membership: mem, Select: takesSelected})
+				synctest.Wait()
+				wantPeers(t, a, sa, "b absent")
+				start(t, b, groups.Config{})
+				tell(t, b, sa.PID(), write)
+				synctest.Wait()
+				mem.emit(proc.Member{Name: "b"}, true)
+				synctest.Wait()
+				wantPeers(t, a, sa, "b absent")
+				time.Sleep(time.Second)
+				synctest.Wait()
+				wantPeers(t, a, sa, "b synced")
+			})
+		})
+	}
+}
+
 // Peers are asked whatever Membership says; a node Select stops taking is
 // asked no more; the end of an incarnation older than the one reported up
 // changes nothing.

@@ -28,6 +28,11 @@ node said of its own processes (I01). The copy is eventually consistent:
 this node's joins are in it when `Join` returns, another node's once its
 message arrives.
 
+A watch starts with that copy and continues with changes in the process's
+mailbox. proc can drop a send to a full or wrongly typed mailbox without
+failing the send. So `Watch` checks the process's mailbox, even through
+`proc.Self`, and refuses one with a limit (I04, I05).
+
 ## A relay per node
 
 A send, a monitor or a reply to a node with no link yet waits for a dial,
@@ -144,6 +149,12 @@ it, so a node does not dial the whole cluster to learn who does not; one
 it stops taking is only answered. A node that says hello is answered
 whatever these say. A membership watch that ends is started again, and
 once it watches, what it lists replaces what the last one listed.
+
+A peer can both be listed and ask this node. A new list or a change to
+`Select` withdraws only the first reason to retry. The other node's relay
+may still be watching this scope, with no reason to say hello again.
+A Sync also shows that relay is running: when this node rediscovers the
+other and says hello, the other may send a Sync without another hello.
 
 `Membership` has no default. grpcproc's scope fell back to the node's own,
 which proc's `Node` does not expose; a scope with none asks only `Peers`,

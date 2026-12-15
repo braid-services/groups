@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"reflect"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -41,6 +40,8 @@ var (
 	// ErrGroup is what they answer for a group's name that is empty, not
 	// valid UTF-8, or longer than 1 KiB.
 	ErrGroup = errors.New("groups: a group's name must be valid UTF-8, of 1 to 1024 bytes")
+	// ErrBoundedMailbox is what Watch answers for a mailbox that can drop changes.
+	ErrBoundedMailbox = errors.New("groups: Watch needs an unbounded mailbox")
 )
 
 // ScopeName is the name a scope's process is registered under, on every
@@ -53,7 +54,7 @@ type Config struct {
 	// their groups. Default DefaultScope.
 	Scope string
 	// Peers are nodes asked for their members from the start, whatever
-	// Membership reports, by name; none may be empty.
+	// Membership reports, by name; none may be empty. Start copies the slice.
 	Peers []string
 	// Membership reports the nodes of the cluster: each one it reports up
 	// that Select takes is asked for its members, and each one it reports
@@ -93,6 +94,7 @@ func Start(n *proc.Node, cfg Config) (*Scope, error) {
 		cfg.Retry = time.Second
 	}
 	cfg.Retry = min(cfg.Retry, time.Duration(math.MaxInt64)>>maxBackoff)
+	cfg.Peers = slices.Clone(cfg.Peers)
 	s := newScope(n, cfg)
 	a, err := n.Spawn(s.run, proc.WithName(s.name), proc.WithLabel(Label), proc.WithInspect(s.inspect))
 	if err != nil {
@@ -163,12 +165,23 @@ var watchIDs atomic.Uint64
 
 // Watch has the scope send p a *groupsv1.Changed for each change to
 // group's members, until p cancels the watch or exits. p must be a process
-// of the scope's node, and its mailbox must accept *groupsv1.Changed. Each
-// Watch is ended by its own Cancel; a process that holds several of one
-// group gets each change once.
+// of the scope's node. Its mailbox must accept *groupsv1.Changed and be
+// unbounded, or Watch returns [proc.ErrType] or [ErrBoundedMailbox].
+// Each Watch is ended by its own Cancel; a process that holds several of
+// one group gets each change once.
 func (sc *Scope) Watch[M proto.Message](ctx context.Context, p *proc.Process[M], group string) (Watch, error) {
-	if !reflect.TypeFor[*groupsv1.Changed]().AssignableTo(reflect.TypeFor[M]()) {
-		return Watch{}, fmt.Errorf("groups: a process of %s cannot receive *groupsv1.Changed: %w", reflect.TypeFor[M](), proc.ErrType)
+	if p == nil {
+		return Watch{}, proc.ErrNoProc
+	}
+	if !p.Accepts(&groupsv1.Changed{}) {
+		return Watch{}, fmt.Errorf("groups: watcher cannot receive *groupsv1.Changed: %w", proc.ErrType)
+	}
+	info, ok := p.Node().Process(p.PID())
+	if !ok {
+		return Watch{}, proc.ErrNoProc
+	}
+	if info.Mailbox.Limit != 0 {
+		return Watch{}, ErrBoundedMailbox
 	}
 	id := watchIDs.Add(1)
 	r, err := proc.AddrOf[proto.Message](sc.pid).Call[*groupsv1.Watching](ctx, p, &groupsv1.Watch{Group: group, Id: id})

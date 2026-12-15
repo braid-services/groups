@@ -1,5 +1,5 @@
-braid.services/proc v0.5.0 h1:0qLdzMt6fH3bH3J3oogTH0dZJ3CZTzBx6IDBG8dMknc=
-braid.services/proc v0.5.0/go.mod h1:obPxtAm5dQwC0JWLKAbhBnnK0596ed+XrTBn/NrRjhs=
+braid.services/proc v0.5.1-0.20261215083059-756967e12d66 h1:bIJxEA9G1uPFgo2PssiqufUl5wgv9co0Y6N5qLOdWmU=
+braid.services/proc v0.5.1-0.20261215083059-756967e12d66/go.mod h1:obPxtAm5dQwC0JWLKAbhBnnK0596ed+XrTBn/NrRjhs=
 github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek=
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=

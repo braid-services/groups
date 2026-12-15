@@ -3,6 +3,7 @@ package groups_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -84,6 +85,31 @@ func TestWatch(t *testing.T) {
 	})
 }
 
+// A handler may have only Self, even for a typed or bounded mailbox.
+func checkWatchMailboxes(t *testing.T, n *proc.Node, sc *groups.Scope) error {
+	errs := make(chan error, 1)
+	watch := func(p *proc.Process[proto.Message]) error {
+		_, err := sc.Watch(t.Context(), p, "g")
+		errs <- err
+		return nil
+	}
+	if _, err := n.Spawn(func(p *proc.Process[*wrapperspb.StringValue]) error {
+		return watch(proc.Self(p.Context()))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errs; !errors.Is(err, proc.ErrType) {
+		return fmt.Errorf("Self of a StringValue process: %v, want ErrType", err)
+	}
+	if _, err := n.Spawn(watch, proc.WithMailboxLimit(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errs; !errors.Is(err, groups.ErrBoundedMailbox) {
+		return fmt.Errorf("bounded mailbox: %v, want ErrBoundedMailbox", err)
+	}
+	return nil
+}
+
 // Watch refuses a process that cannot take the changes, a group with no
 // name, and a process of another node; a watch whose ctx ends is taken back.
 // Guards I04.
@@ -92,6 +118,23 @@ func TestWatchRefusals(t *testing.T) {
 		c := proctest.New(t, "a", "b")
 		a, b := c.Node("a"), c.Node("b")
 		sa := start(t, a, groups.Config{})
+		if _, err := sa.Watch(t.Context(), proc.Self(t.Context()), "g"); !errors.Is(err, proc.ErrNoProc) {
+			t.Errorf("no process: %v", err)
+		}
+		if err := checkWatchMailboxes(t, a, sa); err != nil {
+			t.Error(err)
+		}
+		exited := make(chan *proc.Process[proto.Message], 1)
+		if _, err := a.Spawn(func(p *proc.Process[proto.Message]) error {
+			exited <- p
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if _, err := sa.Watch(t.Context(), <-exited, "g"); !errors.Is(err, proc.ErrNoProc) {
+			t.Errorf("a process that exited: %v", err)
+		}
 		errs := make(chan error, 4)
 		if _, err := a.Spawn(func(p *proc.Process[*wrapperspb.StringValue]) error {
 			_, err := sa.Watch(t.Context(), p, "g")

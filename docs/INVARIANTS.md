@@ -14,10 +14,10 @@ section's **Guards** item differs from the tests marked for it.
 IDs are stable: an invariant that goes keeps its number retired, and a new
 one takes the next.
 
-The breaks were made on 2026-12-08, each put back by `scripts/bugs.sh`,
-which runs `go test -race` over the package with it. A break marked for
-the fuzzer is found by FuzzScopes too: its time, its build included, is a
-run of `scripts/bugs.sh fuzz` on 14 CPUs shared with other work, which
+`scripts/bugs.sh` puts each break back in turn and runs `go test -race`
+over the package with it. FuzzScopes finds each break marked for it too.
+Where given, the time includes the build, from a run of `scripts/bugs.sh
+fuzz` on 14 CPUs shared with other work. The script
 replays the corpus in `testdata` and then fuzzes from it, each bug alone.
 The fuzzer's runs are random: a time is one run's.
 
@@ -49,15 +49,16 @@ exits. `Local` lists the node's own.
 - **Builds on:** proc's I01 (per-sender order), I21 (a monitor fires once,
   when it is due)
 - **Guards:** FuzzScopes, TestMembersAcrossNodes, TestMembership,
-  TestPartsFitALink, TestReplaced, TestSplit, TestSyncInParts,
-  TestThreeNodes, TestUpdateInParts, TestWatch
+  TestPartsFitALink, TestReplaced, TestReverseRetry, TestSplit,
+  TestSyncInParts, TestThreeNodes, TestUpdateInParts, TestWatch
 - **FuzzScopes:** Copy, Own, Peers
 - **Broken on purpose:** `exitUntold`, a member's exit not told to the
   other nodes: TestMembersAcrossNodes, TestPartsFitALink, TestThreeNodes,
   TestUpdateInParts, TestWatch; FuzzScopes (Copy, 22 s). `noResync`, a
   hello from a node already reached answered with no Sync:
   TestGoneWaitDropped, TestMembership, TestMembershipWhileWaiting,
-  TestReplaced, TestWaitDroppedOnLoss; FuzzScopes (Peers, 6 s).
+  TestReplaced, TestReverseRetry, TestWaitDroppedOnLoss; FuzzScopes
+  (Peers, 6 s).
   `syncPartsAlone`, each part of a Sync taken as the whole:
   TestPartsFitALink, TestSyncInParts. `oneBigPart`, a Sync or an Update in
   one part, however large: TestPartsFitALink, TestSplit.
@@ -148,9 +149,9 @@ times `Retry` and another is lost or forgotten.
   TestLostOfANewerScope, TestLostOfAnOlderScope,
   TestNewerIncarnationWhileRelayRuns, TestRelayThatCannotSend,
   TestReplaced, TestReplacedRelayOutlastsWait, TestReplacedRelayUnheard,
-  TestRestart, TestRevivedOlderHello, TestShortRelays,
+  TestRestart, TestReverseRetry, TestRevivedOlderHello, TestShortRelays,
   TestSlowHellosBackOff, TestThreeNodes, TestUnreachable,
-  TestWaitDroppedOnLoss, TestWaitsDropped
+  TestWaitDroppedOnLoss, TestWaitsDropped, TestWriteWhileWaiting
 - **FuzzScopes:** Copy, Peers
 - **Broken on purpose:** `keptOnLost`, a lost node's members kept:
   TestAbsent, TestLostOfANewerScope, TestRestart,
@@ -163,7 +164,7 @@ times `Retry` and another is lost or forgotten.
   TestAskerLostAndRevived. `cutIsAbsent`, a node out of reach said absent:
   TestAskerLostAndRevived, TestHelloTimesOut, TestHungRelayForgotten,
   TestHungRelayReplaced, TestMembershipWhileWaiting, TestReplaced,
-  TestRevivedOlderHello, TestSlowHellosBackOff, TestUnreachable,
+  TestReverseRetry, TestRevivedOlderHello, TestSlowHellosBackOff, TestUnreachable,
   TestUnselectedNewerReport. `refusedIsCut`, a Hello to no scope, or
   refused, taken for no connection: TestAbsent, TestEndStopsWaits,
   TestForgottenRelayOutlastsWait, TestForgottenWaitOutlastsOtherLosses,
@@ -178,8 +179,8 @@ times `Retry` and another is lost or forgotten.
   TestReplacedRelayUnheard. `writesIgnored`, a node with no relay that
   writes not asked again: TestForgottenWaitOutlastsOtherLosses,
   TestForgottenWrites, TestRevivedOlderHello, TestStaleRetry,
-  TestWaitsDropped. `noScopeHelloIgnored`, a hello that names no scope of
-  the node's taken for an older one's: TestHelloEndsWait.
+  TestWaitsDropped, TestWriteWhileWaiting. `noScopeHelloIgnored`, a hello
+  that names no scope of the node's taken for an older one's: TestHelloEndsWait.
   `olderScopeDropped`, a relay that watched an older scope than the last
   Sync's taken for a loss: TestLostOfAnOlderScope. `newerScopeFollowed`, a
   relay that watched another scope than the last Sync's, a newer one or
@@ -222,21 +223,26 @@ incarnation, and `Watch` a caller of it, in a group whose name is 1 to
 1024 bytes of valid UTF-8; `Join` takes only processes that run. Otherwise
 they fail, changing nothing, with `ErrNotLocal`, `ErrGroup` or
 `proc.ErrNoProc`, and `Watch` with `proc.ErrType` for a process whose
-mailbox cannot take `*groupsv1.Changed`. A `Watch` whose ctx ends first
-fails, and the scope forgets it.
+mailbox cannot take `*groupsv1.Changed`, even through `proc.Self`, or
+`ErrBoundedMailbox` for one that can drop changes. A `Watch` whose ctx
+ends first fails, and the scope forgets it.
 
 - **Enforced by:** `join`, `leave` and `watch` check every process before
   any change (`local`, `validGroup`, `Node.Process`); `Watch` checks the
-  mailbox's type before it calls, and sends an `Unwatch` when its ctx ends
-- **Builds on:** proc's I34 (a process found exited has left the registry)
+  mailbox's type and limit before it calls, and sends an `Unwatch` when
+  its ctx ends
+- **Builds on:** proc's I14 (the same type check through any view), I34
+  (a process found exited has left the registry)
 - **Guards:** FuzzScopes, TestRefusals, TestWatchGivenUp, TestWatchRefusals
 - **FuzzScopes:** Refused
 - **Broken on purpose:** `joinsAnyNode`, a Join of another node's process
   not refused as such: FuzzScopes, TestRefusals; FuzzScopes (Refused, 2
   s). `joinsExited`, a Join of a process that exited taken: FuzzScopes,
   TestRefusals; FuzzScopes (Refused, 1 s). `watchesAnyNode`, a Watch from
-  another node taken: TestWatchRefusals. `givenUpKept`, a Watch whose ctx
-  ended while the scope took it kept: TestWatchGivenUp.
+  another node taken: TestWatchRefusals. `watchWrongType` and `watchBounded`,
+  a mailbox taken that can miss changes: TestWatchRefusals, FuzzScopes
+  (Refused). `givenUpKept`, a Watch whose ctx ended while the scope took
+  it kept: TestWatchGivenUp.
 
 ## I05 A watcher hears each change once, until its last Cancel
 
@@ -281,11 +287,12 @@ returned receives none.
 
 ## I07 Peers and Membership say which nodes are asked
 
-Every node `Peers` names is asked, whatever `Membership` says. A node
-`Membership` reports up that `Select` takes is asked; one it reports gone,
-that `Select` no longer takes, or that a new watch's list leaves out, is
-asked no more unless `Peers` names it, and is answered while it asks. A
-report of an incarnation older than one the node is known to have changes
+`Start` copies `Peers`. Every node it names is asked, whatever `Membership`
+says. A node `Membership` reports up that `Select` takes is asked; one it
+reports gone, that `Select` no longer takes, or that a new watch's list
+leaves out, is asked no more unless `Peers` names it. A new list or a
+change of selection does not cancel a retry owed to a node that asked
+this one. A report of an incarnation older than one known changes
 nothing, as does one naming no node; one `Select` does not take tells
 nothing of its incarnation; `Start` refuses a `Peers` entry naming none.
 Of a node `Select` takes, one of that incarnation leaves a node that waits
@@ -297,21 +304,29 @@ report replaces a relay. A watch that fails or ends starts again
 `Config.Retry` later.
 
 - **Enforced by:** `member`, `listing`, `unlist`, `forget` and `replace`;
-  `hello` records the incarnation it tells of; `Start` checks `Peers`;
+  `peer.answering` records a request from the peer independently of the
+  list; `hello` records the incarnation; `Start` checks and copies `Peers`;
   `down` starts the wait to watch again when the watch ends
 - **Builds on:** nothing of proc's beyond its `Membership` interface
-- **Guards:** TestHelloTellsIncarnation, TestLostBeforeSync,
+- **Guards:** FuzzScopes, TestHelloTellsIncarnation, TestLostBeforeSync,
   TestMembership, TestMembershipWhileWaiting, TestNamelessMember,
   TestNewerIncarnationWhileRelayRuns, TestPeersAndMembership,
   TestPinnedGoneWhileWaiting, TestRefusals, TestRelayKeptOnNews,
-  TestUnselectedNewerReport
-- **Broken on purpose:** `pinnedForgotten`, a node `Peers` names forgotten
+  TestReverseRetry, TestStartCopiesPeers, TestUnselectedNewerReport,
+  TestWriteWhileWaiting
+- **FuzzScopes:** Copy, Peers
+- **Broken on purpose:** `sharedPeers`, the slice read after `Start`:
+  TestStartCopiesPeers. `unlistDropsAnswer`, a retry owed to another node
+  cancelled on unlisting: TestReverseRetry, TestWriteWhileWaiting,
+  FuzzScopes (Copy, Peers).
+  `pinnedForgotten`, a node `Peers` names forgotten
   when reported gone: TestPeersAndMembership, TestPinnedGoneWhileWaiting.
   `listsAdd`, a new watch's list added to the last: TestMembership.
   `writeEndsWait`, a node that waits asked at once when reported up or
   when it writes: TestForgottenWaitOutlastsOtherLosses,
-  TestMembershipWhileWaiting, TestStaleRetry, TestStrays. `sameIncNow`, a
-  report of the incarnation the node is known to have ending its wait:
+  TestMembershipWhileWaiting, TestStaleRetry, TestStrays,
+  TestWriteWhileWaiting. `sameIncNow`, a report of the incarnation the
+  node is known to have ending its wait:
   TestMembershipWhileWaiting. `foundUnseen`, the incarnation a relay finds
   not taken as the node's: TestLostBeforeSync. `newsKeepsRelay`, a relay
   to an older incarnation kept on news of a newer: TestHungRelayReplaced,

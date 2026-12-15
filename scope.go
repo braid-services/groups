@@ -49,6 +49,7 @@ type peer struct {
 	state       state
 	pinned      bool      // Peers names it
 	listed      bool      // Membership reports it up, and Select takes it
+	answering   bool      // it asked us, independently of Peers and Membership
 	incarnation uint64    // the newest it is known to have
 	found       time.Time // when its relay reached its scope
 	relay       proc.PID  // the relay to it, while one runs
@@ -505,11 +506,10 @@ func (s *scope) listing() {
 	}
 }
 
-// unlist takes Membership's word for node back. A node that is then not
-// asked, and has no relay to it running, is forgotten.
+// unlist withdraws Membership's interest, not a retry owed to node.
 func (s *scope) unlist(node string, pr *peer) {
 	pr.listed = false
-	if !pr.asked() && pr.relay.IsZero() {
+	if !pr.asked() && !pr.answering && pr.relay.IsZero() {
 		s.locked(func() { delete(s.peers, node) }) // its wait knows what it did
 	}
 }
@@ -575,6 +575,7 @@ func (s *scope) hello(m proc.Msg[proto.Message], from proc.PID) {
 		// Its relay reaches an older scope of node's: reach this one.
 		s.replace(node, pr)
 	}
+	pr.answering = true
 	s.saw(node, pr, from.Incarnation)
 }
 
@@ -631,7 +632,11 @@ func newer(a, b proc.PID) bool {
 // wrote is node writing to this scope with no relay to it running: one
 // forgotten, or lost. It is asked again, at once unless it waits to be,
 // and syncs again.
-func (s *scope) wrote(node string) { s.reach(node, false) }
+func (s *scope) wrote(node string) {
+	if pr := s.reach(node, false); pr != nil {
+		pr.answering = true
+	}
+}
 
 // found is pr's relay reaching its scope: it is sent this one's members,
 // unless a newer scope of node's said hello meanwhile, which is reached.
@@ -671,10 +676,6 @@ func (s *scope) lost(node string, pr *peer, scope proc.PID, reason string) {
 		s.connect(node, pr)
 		return
 	}
-	if hailed := pr.hailed; !hailed.IsZero() {
-		// node's scope said hello while the relay asked: as if it said it now.
-		defer func() { s.saw(node, s.reach(node, true), hailed.Incarnation) }()
-	}
 	s.dropPeer(pr)
 	s.prune()
 	s.outlasted(node, pr)
@@ -689,9 +690,14 @@ func (s *scope) lost(node string, pr *peer, scope proc.PID, reason string) {
 	w.seq, w.until = s.seq, time.Now().Add(delay)
 	w.timer = s.after(delay, &groupsv1.Retry{Node: node, Seq: w.seq})
 	w.failures++
-	if !pr.asked() && (!cut || w.failures > maxBackoff) {
-		// It asked this one, and is gone, or was asked in vain five times:
-		// it is asked again when it writes, once its wait is over.
+	if !pr.hailed.IsZero() {
+		s.connect(node, pr) // a hello while the relay asked ends this wait
+		return
+	}
+	if !cut || w.failures > maxBackoff {
+		pr.answering = false // its scope ended, or five retries failed
+	}
+	if !pr.asked() && !pr.answering {
 		s.release(node, pr)
 		return
 	}
@@ -800,6 +806,7 @@ func (s *scope) synced(from proc.PID, b *groupsv1.Sync) {
 	s.locked(func() {
 		pr.members, pr.incoming, pr.scope, pr.state = now, nil, proc.PIDFromProto(b.GetScope()), synced
 	})
+	pr.answering = true // a rediscovered peer may sync without a new hello
 	pr.via, pr.incomingVia = from, proc.PID{}
 	names := slices.AppendSeq(slices.Collect(maps.Keys(old)), maps.Keys(now))
 	slices.Sort(names)

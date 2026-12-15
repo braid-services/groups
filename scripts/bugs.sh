@@ -176,15 +176,15 @@ bug cutIsAbsent - $scope 's/\tcut := reason == proc\.ReasonNoConnection\n/\tcut 
 # reached.
 bug refusedIsCut - $scope 's/\t\t\treason := err\.Error\(\) \/\/ no scope, or one that refused: absent\n/\t\t\treason := proc.ReasonNoConnection\n/'
 # A node that asked this one, and cannot be reached for long, is kept.
-bug askerKept - $scope 's/if !pr\.asked\(\) && \(!cut \|\| w\.failures > maxBackoff\) \{/if !pr.asked() \&\& !cut {/'
+bug askerKept - $scope 's/if !cut \|\| w\.failures > maxBackoff \{/if !cut {/'
 # A relay that cannot send goes on.
 bug relayGoesOn - $scope 's/\t\t\tcase p\.SendTo\(to, m\.Body\) != nil:/\t\t\tcase p.SendTo(to, m.Body) != nil \&\& false:/'
 # A node that only asked this one is forgotten after four tries in vain.
-bug forgottenEarly - $scope 's/w\.failures > maxBackoff\) \{/w.failures >= maxBackoff) {/'
+bug forgottenEarly - $scope 's/w\.failures > maxBackoff \{/w.failures >= maxBackoff {/'
 # A Found or a Lost from a relay that is no longer the node's counts.
 bug staleRelayHeard - $scope 's/if pr := s\.peers\[node\]; pr != nil && pr\.relay == from \{/if pr := s.peers[node]; pr != nil {/'
 # A node with no relay that writes is not asked again.
-bug writesIgnored - $scope 's/func \(s \*scope\) wrote\(node string\) \{ s\.reach\(node, false\) \}/func (s *scope) wrote(string) {}/'
+bug writesIgnored - $scope 's/func \(s \*scope\) wrote\(node string\) \{.*?\n\}/func (s *scope) wrote(string) {}/s'
 # A hello that names no scope of the node's is taken for an older one's.
 bug noScopeHelloIgnored - $scope 's/if from\.Incarnation != 0 && from\.Incarnation < s\.known\(node, pr\) \{/if from.Incarnation < s.known(node, pr) {/'
 # A relay that watched another scope than the last Sync's, a newer one or
@@ -241,6 +241,9 @@ bug joinsAnyNode Refused $scope 's/\t\tif !s\.local\(pid\) \{\n\t\t\treturn ErrN
 bug joinsExited Refused $scope 's/\t\tif _, ok := s\.n\.Process\(pid\); !ok \{\n\t\t\treturn proc\.ErrNoProc\n\t\t\}\n//'
 # Watch takes a process of another node.
 bug watchesAnyNode - $scope 's/\tcase !s\.local\(m\.From\):\n\t\ts\.reply\(m, nil, ErrNotLocal\)\n\t\treturn\n//'
+# Watch accepts a mailbox of the wrong type or one that can overflow.
+bug watchWrongType Refused $groups 's/if !p\.Accepts\(&groupsv1\.Changed\{\}\) \{/if false {/'
+bug watchBounded Refused $groups 's/if info\.Mailbox\.Limit != 0 \{/if false \&\& info.Mailbox.Limit != 0 {/'
 # A Watch whose ctx ended while the scope took it stays.
 bug givenUpKept - $groups 's/\t\tif ctx\.Err\(\) != nil \{\n\t\t\t\/\/ The scope may have taken it all the same\./\t\tif false {\n\t\t\t\/\/ The scope may have taken it all the same./'
 
@@ -259,6 +262,10 @@ bug memberDownByAnyRef - $scope 's/if w := s\.joined\[d\.PID\]; w != nil && w\.r
 bug watchUnmonitored WatchEnd $groups 's/Ref: p\.Monitor\(sc\.pid\)/Ref: proc.Ref{}/'
 
 # I07
+# The scope keeps reading the caller's slice after Start.
+bug sharedPeers - $groups 's/\tcfg\.Peers = slices\.Clone\(cfg\.Peers\)\n//'
+# Unlisting cancels a retry owed to the other node.
+bug unlistDropsAnswer 'Copy|Peers' $scope 's/ && !pr\.answering && pr\.relay\.IsZero\(\)/ \&\& pr.relay.IsZero()/'
 # A node Peers names is forgotten when Membership says it is gone.
 bug pinnedForgotten - $scope 's/\tcase !b\.GetUp\(\) && !pr\.pinned:/\tcase !b.GetUp():/'
 # A new membership watch's list adds to the last.
@@ -277,7 +284,7 @@ bug anyNewsReplaces - $scope 's/if pr != nil && !pr\.relay\.IsZero\(\) && known 
 # writes.
 bug writeEndsWait - $scope 's/\tcase !now && w != nil && w\.timer != nil:/\tcase false:/'
 # A hello records no incarnation.
-bug helloUnrecorded - $scope 's/\t\}\n\ts\.saw\(node, pr, from\.Incarnation\)\n\}/\t}\n}/'
+bug helloUnrecorded - $scope 's/\ts\.saw\(node, pr, from\.Incarnation\)\n//'
 # A report Select does not take records its incarnation.
 bug unselectedRecorded - $scope 's/(\t\t\/\/ Not taken by Select any more, or gone though Peers names it\.\n)(\t\ts\.unlist\(node, pr\))/$1\t\ts.saw(node, pr, inc)\n$2/'
 # Membership's news of a member with no name has it asked.

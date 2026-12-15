@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+- `Watch` requires an unbounded mailbox: omit `proc.WithMailboxLimit` for
+  watchers. `Watch` refuses a bounded mailbox with `ErrBoundedMailbox`.
+  It returns `proc.ErrType` for a mailbox that cannot take changes, even
+  when the caller uses `proc.Self`.
+- A new membership list or a change to `Select` no longer cancels a retry
+  owed to a peer that asked this node.
+- The caller may reuse `Config.Peers` as soon as `Start` returns.
+
 ## v0.5.0 (2026-12-12)
 
 For braid.services/proc v0.5.0, whose wire is new: a cluster moves to it all

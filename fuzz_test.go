@@ -37,9 +37,11 @@ import (
 // node's own members, each watcher's view of its group and a later watch's
 // start, and each scope's peers, against what the package promises; a
 // watcher's changes too, as they come, and none after its last Cancel.
+// It checks the copies again after losing one node's relays and withdrawing
+// its interest in the others, which still ask it.
 // synctest fails a run that leaves a goroutine blocked once the cluster
 // stops.
-// Guards I01, I02, I03, I04, I05, I06.
+// Guards I01, I02, I03, I04, I05, I06, I07.
 func FuzzScopes(f *testing.F) {
 	for _, seed := range [][]byte{
 		{},                                 // nothing
@@ -188,6 +190,7 @@ func (w *scopesWorld) startScope(node string) {
 	if err != nil {
 		w.t.Fatalf("start %s's scope: %v", node, err)
 	}
+	clear(cfg.Peers) // the caller owns the slice again
 	w.scopes[node], w.mems[node] = sc, cfg.Membership.(*members)
 }
 
@@ -232,7 +235,36 @@ func (w *scopesWorld) run(ops []byte) {
 	// membership watch started again, twice.
 	time.Sleep(2 * time.Minute)
 	synctest.Wait()
+	for _, n := range fuzzNodes {
+		if w.up[n] {
+			if err := checkWatchMailboxes(w.t, w.c.Node(n), w.scopes[n]); err != nil {
+				w.mu.Lock()
+				w.broke("Refused: %v", err)
+				w.mu.Unlock()
+			}
+			break
+		}
+	}
 	w.check()
+
+	for _, n := range fuzzNodes {
+		if !w.up[n] || w.pinned[n] {
+			continue
+		}
+		node := w.c.Node(n)
+		for _, pid := range relays(node) {
+			exit(w.t, node, pid)
+		}
+		for _, o := range fuzzNodes {
+			if o != n && w.up[o] {
+				w.report(n, proc.Member{Name: o, Incarnation: w.incs[o]}, true)
+			}
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		w.check()
+		break
+	}
 }
 
 // do carries out the operation op with arg.
