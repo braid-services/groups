@@ -48,7 +48,7 @@ the other nodes of its scope through:
 
 | Config | The nodes it asks |
 | --- | --- |
-| `Peers` | these, from the start, whatever Membership reports |
+| `Peers` | these, from the start, whatever Membership reports; `Start` copies the slice |
 | `Membership` | each node it reports up, and forgets each it reports gone, unless `Peers` names it |
 | `Select` | of those Membership reports up, only the ones it takes: by their `Metadata`, say, to keep a scope to the nodes that run it. One it stops taking is only answered, as a node that asks this one is |
 
@@ -90,9 +90,11 @@ another node's once that node's message arrives.
 scope's node, a `*groupsv1.Changed` for each change to the group: who
 joined and who left. `Watch.Members` are the members when the watch
 began, and the changes follow from there. `p`'s mailbox must accept
-`*groupsv1.Changed` (`proc.ErrType` otherwise). Each watch is ended by its
-own `w.Cancel(p)`, or by `p`'s exit; a process with several watches of one
-group gets each change once. The `Down` with `w.Ref` says the scope ended.
+`*groupsv1.Changed` (`proc.ErrType` otherwise), even when `p` comes from
+`proc.Self`. A bounded mailbox can drop changes, so `Watch` refuses it
+with `ErrBoundedMailbox`. Each watch is ended by its own `w.Cancel(p)`,
+or by `p`'s exit. A process with several watches of one group gets each
+change once. The `Down` with `w.Ref` says the scope ended.
 A `Watch` whose `ctx` ends first tells the scope to forget it, in case the
 scope took it all the same.
 
@@ -129,7 +131,8 @@ and replaces the relay that runs to it. The wait is the node's, so one
 forgotten and made again, as the same incarnation, waits it out. A node
 that is only answered is forgotten instead when its scope ends, or after
 five tries in vain, and asked again when it writes: at once, or, if it
-writes while it waits, once the wait is over.
+writes while it waits, once the wait is over. A new membership list or a
+change to `Select` does not cancel a retry owed to such a node.
 
 What a node's scope sent before it ended counts for nothing once its
 successor's list has come, even when the node kept running and its
