@@ -78,8 +78,8 @@ type Config struct {
 // Scope is a node's part of a scope: its process, and its copy of every
 // node's groups.
 type Scope struct {
-	s   *scope
-	pid proc.PID
+	view *view
+	pid  proc.PID
 }
 
 // Start runs n's part of the scope cfg names: a process registered as
@@ -100,7 +100,7 @@ func Start(n *proc.Node, cfg Config) (*Scope, error) {
 	if err != nil {
 		return nil, fmt.Errorf("groups: start scope %s: %w", cfg.Scope, err)
 	}
-	return &Scope{s, a.PID()}, nil
+	return &Scope{view: s.view, pid: a.PID()}, nil
 }
 
 // PID is the scope's process.
@@ -128,9 +128,12 @@ func (sc *Scope) call(ctx context.Context, from proc.Caller, req proto.Message) 
 // Members returns the members of group on every node of the scope, as this
 // node knows them, ordered by node, incarnation and id.
 func (sc *Scope) Members(group string) []proc.PID {
-	sc.s.mu.RLock()
-	defer sc.s.mu.RUnlock()
-	return sorted(sc.s.groups[group])
+	v := sc.view
+	v.mu.RLock()
+	members := slices.Collect(maps.Keys(v.groups[group]))
+	v.mu.RUnlock()
+	slices.SortFunc(members, comparePID)
+	return members
 }
 
 // Local returns the members of group on the scope's node, ordered.
@@ -140,9 +143,12 @@ func (sc *Scope) Local(group string) []proc.PID {
 
 // Groups returns the groups with members, on any node, ordered.
 func (sc *Scope) Groups() []string {
-	sc.s.mu.RLock()
-	defer sc.s.mu.RUnlock()
-	return slices.Sorted(maps.Keys(sc.s.groups))
+	v := sc.view
+	v.mu.RLock()
+	names := slices.Collect(maps.Keys(v.groups))
+	v.mu.RUnlock()
+	slices.Sort(names)
+	return names
 }
 
 // Watch is a process's watch of a group.

@@ -21,8 +21,11 @@ w, err := workers.Watch(ctx, p, "resize")                                       
 
 Each node that takes part runs a scope, a process registered as
 `groups/<scope>`, which keeps every node's members of every group.
-`Members`, `Local` and `Groups` read that copy under a lock, as `pg` reads
-its ETS table. A process joins on its own node only, so each member has
+Only that copy is shared with the caller. `Members`, `Local` and `Groups`
+copy the keys under a read lock and sort them after releasing it. The
+scope's process alone handles peers, including during inspection.
+
+A process joins on its own node only, so each member has
 one node that vouches for it, and a node's copy is the union of what each
 node said of its own processes (I01). The copy is eventually consistent:
 this node's joins are in it when `Join` returns, another node's once its
@@ -101,10 +104,9 @@ and a late Update add a member the successor does not have. So a Sync
 counts only over a relay no older than the one the last came over, its
 parts only over the relay its first came over, and an Update only over the
 relay of the Sync that counted. Relays are ordered by incarnation, then by
-process id, which grows in spawn order: proc's `Node` keeps that, and no
-proc invariant states it yet. The fence is the peer's: a node forgotten
-and asked again takes the first Sync that comes, until its scope's own,
-which the new relay's hello brings, replaces it.
+process id, which grows in spawn order (proc's I44). The fence is the
+peer's: a node forgotten and asked again takes the first Sync that comes,
+until its scope's own, which the new relay's hello brings, replaces it.
 
 A Sync counts only from a node the scope runs a relay to, one it asked or
 that said hello, and an Update only after that node's Sync; either from
@@ -149,6 +151,11 @@ it, so a node does not dial the whole cluster to learn who does not; one
 it stops taking is only answered. A node that says hello is answered
 whatever these say. A membership watch that ends is started again, and
 once it watches, what it lists replaces what the last one listed.
+
+The reasons to reach a peer, our relay to it and our copy of its members
+have different lifetimes. A new relay starts without a destination scope
+even when the peer's last Sync still counts. A loss can drop the members
+without forgetting which relays sent the last Sync and any Sync under way.
 
 A peer can both be listed and ask this node. A new list or a change to
 `Select` withdraws only the first reason to retry. The other node's relay

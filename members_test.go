@@ -58,6 +58,28 @@ func TestMembersAcrossNodes(t *testing.T) {
 	})
 }
 
+// Each read sees a whole change, even while the scope is writing it.
+// Guards I01.
+func TestConcurrentReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		sc := start(t, a, groups.Config{})
+		p, q := idle(t, a), idle(t, a)
+		join(t, sc, a, "g", q, p)
+		go func() {
+			if got := sc.Members("g"); len(got) != 0 && !slices.Equal(got, []proc.PID{p, q}) {
+				t.Errorf("members during Leave: %v", got)
+			}
+			if got := sc.Groups(); len(got) != 0 && !slices.Equal(got, []string{"g"}) {
+				t.Errorf("groups during Leave: %v", got)
+			}
+		}()
+		leave(t, sc, a, "g", q, p)
+		synctest.Wait()
+		same(t, "after Leave", sc.Members("g"))
+	})
+}
+
 // Join and Leave take processes of the scope's node that run, in groups
 // with names, and a scope starts with no empty name in Peers.
 // Guards I04, I07.

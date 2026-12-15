@@ -43,28 +43,40 @@ var states = [...]string{"", "syncing", "synced", "absent", "unreachable"}
 
 func (s state) String() string { return states[s] }
 
-// peer is another node's scope, as this one knows it. Its members are what
-// its last Sync said, and the Updates since.
+// peer is another node's scope, as this one knows it.
 type peer struct {
 	state       state
-	pinned      bool      // Peers names it
-	listed      bool      // Membership reports it up, and Select takes it
-	answering   bool      // it asked us, independently of Peers and Membership
-	incarnation uint64    // the newest it is known to have
-	found       time.Time // when its relay reached its scope
-	relay       proc.PID  // the relay to it, while one runs
-	reached     proc.PID  // its scope, as the relay found it
-	hailed      proc.PID  // the newest scope that said hello while the relay reached none
-	scope       proc.PID  // its scope, as its last Sync named it
-	via         proc.PID  // the relay its last Sync came over, which its Updates follow
+	incarnation uint64 // the newest it is known to have
+	interest
+	connection
+	replica
+}
+
+// interest records the independent reasons to keep asking a peer.
+type interest struct {
+	pinned    bool // Peers names it
+	listed    bool // Membership reports it up, and Select takes it
+	answering bool // it asked us
+}
+
+func (i interest) needed() bool { return i.pinned || i.listed || i.answering }
+
+// connection lasts only as long as our relay to the peer.
+type connection struct {
+	relay   proc.PID  // the relay to it, while one runs
+	reached proc.PID  // its scope, as the relay found it
+	found   time.Time // when the relay reached it
+	hailed  proc.PID  // the newest scope that said hello while the relay reached none
+}
+
+// replica tracks the peer's Sync and Updates over its relay to us.
+type replica struct {
+	scope       proc.PID // its scope, as its last Sync named it
+	via         proc.PID // the relay its last Sync came over, which its Updates follow
 	members     map[string]map[proc.PID]struct{}
 	incoming    map[string]map[proc.PID]struct{} // a Sync under way
 	incomingVia proc.PID                         // the relay it comes over
 }
-
-// asked says whether this node asks pr for its members, rather than only
-// answering it.
-func (pr *peer) asked() bool { return pr.pinned || pr.listed }
 
 // saw records that node, of peer pr, has an incarnation of inc, and says
 // whether that is older than the newest it is known to have. One newer than
@@ -111,14 +123,37 @@ type watcher struct {
 	ids map[string]map[uint64]struct{}
 }
 
-// scope is the state of a scope's process. Only its process writes it;
-// mu guards what the Scope's methods read on other goroutines.
+// view is all the scope shares with readers. Only its process writes it.
+type view struct {
+	mu     sync.RWMutex
+	groups map[string]map[proc.PID]struct{} // every node's members, by group
+}
+
+func (v *view) change(group string, joined, left []proc.PID) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, pid := range joined {
+		add(v.groups, group, pid)
+	}
+	for _, pid := range left {
+		remove(v.groups, group, pid)
+	}
+}
+
+func (v *view) clear() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.groups = nil
+}
+
+// scope belongs to the scope process. Its inspect callback runs in Receive.
 type scope struct {
 	cfg  Config
 	n    *proc.Node
 	here string // n's name
 	name string
 	p    *proc.Process[proto.Message]
+	view *view
 
 	bridge   proc.PID                         // the membership watch, while it runs
 	rewatch  *time.Timer                      // starts it again
@@ -126,31 +161,25 @@ type scope struct {
 	own      map[string]map[proc.PID]struct{} // the local members, by group
 	watchers map[proc.PID]*watcher
 	watching map[string]map[proc.PID]struct{} // a group's watchers
-	relays   map[proc.PID]string              // a relay, and the node it is to
-	waits    map[string]*wait                 // nodes lost or forgotten, by name
-	seq      uint64                           // the last wait's: no two waits share one
-
-	mu     sync.RWMutex
-	groups map[string]map[proc.PID]struct{} // every node's members, by group
-	peers  map[string]*peer
+	peers    map[string]*peer
+	relays   map[proc.PID]string // a relay, and the node it is to
+	waits    map[string]*wait    // nodes lost or forgotten, by name
+	seq      uint64              // the last wait's: no two waits share one
 }
 
 func newScope(n *proc.Node, cfg Config) *scope {
 	return &scope{
 		cfg: cfg, n: n, here: n.ID().Name, name: ScopeName(cfg.Scope),
+		view:   &view{groups: map[string]map[proc.PID]struct{}{}},
 		joined: map[proc.PID]*member{}, own: map[string]map[proc.PID]struct{}{},
 		watchers: map[proc.PID]*watcher{}, watching: map[string]map[proc.PID]struct{}{},
-		relays: map[proc.PID]string{}, waits: map[string]*wait{},
-		groups: map[string]map[proc.PID]struct{}{}, peers: map[string]*peer{},
+		peers: map[string]*peer{}, relays: map[proc.PID]string{}, waits: map[string]*wait{},
 	}
 }
 
 func (s *scope) run(p *proc.Process[proto.Message]) error {
 	s.p = p
-	defer s.locked(func() {
-		clear(s.groups)
-		clear(s.peers)
-	})
+	defer s.view.clear()
 	defer func() {
 		for _, w := range s.waits {
 			w.stop()
@@ -163,7 +192,9 @@ func (s *scope) run(p *proc.Process[proto.Message]) error {
 		s.watchMembers()
 	}
 	for _, node := range s.cfg.Peers {
-		s.declare(node, true, false)
+		if pr := s.reach(node, false); pr != nil {
+			pr.pinned = true
+		}
 	}
 	for {
 		m, err := p.Receive()
@@ -378,7 +409,7 @@ func (s *scope) watch(m proc.Msg[proto.Message], group string, id uint64) {
 		add(s.watching, group, m.From)
 	}
 	w.ids[group][id] = struct{}{}
-	s.reply(m, &groupsv1.Watching{Members: protos(sorted(s.groups[group]))}, nil)
+	s.reply(m, &groupsv1.Watching{Members: protos(sorted(s.view.groups[group]))}, nil)
 }
 
 func (s *scope) unwatch(from proc.PID, group string, id uint64) {
@@ -403,14 +434,7 @@ func (s *scope) changed(group string, joined, left []proc.PID) {
 	if len(joined)+len(left) == 0 {
 		return
 	}
-	s.locked(func() {
-		for _, pid := range joined {
-			add(s.groups, group, pid)
-		}
-		for _, pid := range left {
-			remove(s.groups, group, pid)
-		}
-	})
+	s.view.change(group, joined, left)
 	note := &groupsv1.Changed{Group: group, Joined: protos(joined), Left: protos(left)}
 	for pid := range s.watching[group] {
 		_ = s.p.SendTo(pid, note)
@@ -418,18 +442,6 @@ func (s *scope) changed(group string, joined, left []proc.PID) {
 }
 
 // ---- other nodes' scopes ----
-
-// declare has node asked for its members: pinned, by Peers, or listed, by
-// Membership. It returns the peer, nil for this node.
-func (s *scope) declare(node string, pinned, now bool) *peer {
-	pr := s.reach(node, now)
-	if pr != nil && pinned {
-		pr.pinned = true
-	} else if pr != nil {
-		pr.listed = true
-	}
-	return pr
-}
 
 // reach has a relay to node run, starting one if none does, unless node
 // waits to be asked again and now is false, and returns node's peer, nil
@@ -445,7 +457,7 @@ func (s *scope) reach(node string, now bool) *peer {
 	switch w := s.waits[node]; {
 	case !pr.relay.IsZero():
 	case !now && w != nil && w.timer != nil:
-		s.locked(func() { pr.state = cmp.Or(pr.state, w.state) })
+		pr.state = cmp.Or(pr.state, w.state)
 	default:
 		if w != nil && s.over(w) {
 			w.failures = 0 // not asked for long
@@ -474,7 +486,8 @@ func (s *scope) member(b *groupsv1.MemberEvent) {
 			s.replace(node, pr)
 		}
 		// A newer incarnation ends its wait, as it ends the core's backoff.
-		if pr = s.declare(node, false, inc > known); pr != nil {
+		if pr := s.reach(node, inc > known); pr != nil {
+			pr.listed = true
 			s.saw(node, pr, inc)
 		}
 	case pr == nil:
@@ -509,8 +522,8 @@ func (s *scope) listing() {
 // unlist withdraws Membership's interest, not a retry owed to node.
 func (s *scope) unlist(node string, pr *peer) {
 	pr.listed = false
-	if !pr.asked() && !pr.answering && pr.relay.IsZero() {
-		s.locked(func() { delete(s.peers, node) }) // its wait knows what it did
+	if !pr.needed() && pr.relay.IsZero() {
+		delete(s.peers, node) // its wait knows what it did
 	}
 }
 
@@ -519,7 +532,7 @@ func (s *scope) add(node string) *peer {
 	if w := s.waits[node]; w != nil {
 		pr.incarnation = w.inc // what node's last peer knew
 	}
-	s.locked(func() { s.peers[node] = pr })
+	s.peers[node] = pr
 	return pr
 }
 
@@ -530,9 +543,9 @@ func (s *scope) connect(node string, pr *peer) {
 	// A spawn fails only as the node stops, which ends the scope too.
 	a, _, _ := s.p.SpawnMonitor(relay(node, s.name, s.p.PID()), proc.LinkParent(), proc.WithLabel(RelayLabel))
 	s.relays[a.PID()] = node
-	pr.relay, pr.reached, pr.hailed, pr.found = a.PID(), proc.PID{}, proc.PID{}, time.Time{}
+	pr.connection = connection{relay: a.PID()}
 	if pr.scope.IsZero() {
-		s.locked(func() { pr.state = syncing })
+		pr.state = syncing
 	}
 }
 
@@ -620,7 +633,6 @@ func (s *scope) outlasted(node string, pr *peer) {
 			w.failures = 0
 		}
 	}
-	pr.found = time.Time{}
 }
 
 // newer says whether a is a later process of its node than b: of a later
@@ -670,7 +682,6 @@ func (s *scope) sync(pr *peer) {
 // lost is a relay's end: node's scope did not answer it, or the one it
 // watched is gone, or it could not send.
 func (s *scope) lost(node string, pr *peer, scope proc.PID, reason string) {
-	pr.relay, pr.reached = proc.PID{}, proc.PID{}
 	if !scope.IsZero() && newer(pr.scope, scope) {
 		// It watched an older scope than the one whose members these are.
 		s.connect(node, pr)
@@ -679,6 +690,8 @@ func (s *scope) lost(node string, pr *peer, scope proc.PID, reason string) {
 	s.dropPeer(pr)
 	s.prune()
 	s.outlasted(node, pr)
+	hailed := !pr.hailed.IsZero()
+	pr.connection = connection{}
 	w := s.wait(node)
 	cut := reason == proc.ReasonNoConnection
 	w.state, w.inc = absent, max(w.inc, pr.incarnation)
@@ -690,18 +703,18 @@ func (s *scope) lost(node string, pr *peer, scope proc.PID, reason string) {
 	w.seq, w.until = s.seq, time.Now().Add(delay)
 	w.timer = s.after(delay, &groupsv1.Retry{Node: node, Seq: w.seq})
 	w.failures++
-	if !pr.hailed.IsZero() {
+	if hailed {
 		s.connect(node, pr) // a hello while the relay asked ends this wait
 		return
 	}
 	if !cut || w.failures > maxBackoff {
 		pr.answering = false // its scope ended, or five retries failed
 	}
-	if !pr.asked() && !pr.answering {
+	if !pr.needed() {
 		s.release(node, pr)
 		return
 	}
-	s.locked(func() { pr.state = w.state })
+	pr.state = w.state
 }
 
 // after sends the scope msg once d has passed, as its node: a goroutine's
@@ -709,13 +722,6 @@ func (s *scope) lost(node string, pr *peer, scope proc.PID, reason string) {
 func (s *scope) after(d time.Duration, msg *groupsv1.Retry) *time.Timer {
 	to := s.p.Addr()
 	return time.AfterFunc(d, func() { _ = to.Send(context.Background(), s.n, msg) })
-}
-
-// locked runs f with s.mu held: for what other goroutines read.
-func (s *scope) locked(f func()) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f()
 }
 
 // retry ends node's wait seq, if it still waits: it is asked again, unless
@@ -759,17 +765,14 @@ func (s *scope) forget(node string, pr *peer) {
 func (s *scope) release(node string, pr *peer) *wait {
 	w := s.wait(node)
 	w.inc = max(w.inc, pr.incarnation)
-	s.locked(func() { delete(s.peers, node) })
+	delete(s.peers, node)
 	return w
 }
 
 // dropPeer forgets pr's members.
 func (s *scope) dropPeer(pr *peer) {
-	var old map[string]map[proc.PID]struct{}
-	s.locked(func() {
-		old = pr.members
-		pr.members, pr.incoming, pr.scope = nil, nil, proc.PID{}
-	})
+	old := pr.members
+	pr.replica = replica{via: pr.via, incomingVia: pr.incomingVia} // keep both relay fences
 	for _, group := range slices.Sorted(maps.Keys(old)) {
 		s.changed(group, nil, sorted(old[group]))
 	}
@@ -803,11 +806,9 @@ func (s *scope) synced(from proc.PID, b *groupsv1.Sync) {
 		return // a Sync of an incarnation older than one it is known to have
 	}
 	old, now := pr.members, pr.incoming
-	s.locked(func() {
-		pr.members, pr.incoming, pr.scope, pr.state = now, nil, proc.PIDFromProto(b.GetScope()), synced
-	})
+	pr.replica = replica{scope: proc.PIDFromProto(b.GetScope()), via: from, members: now}
+	pr.state = synced
 	pr.answering = true // a rediscovered peer may sync without a new hello
-	pr.via, pr.incomingVia = from, proc.PID{}
 	names := slices.AppendSeq(slices.Collect(maps.Keys(old)), maps.Keys(now))
 	slices.Sort(names)
 	for _, group := range slices.Compact(names) {
@@ -830,18 +831,16 @@ func (s *scope) updated(from proc.PID, b *groupsv1.Update) {
 	apply := func(parts []*groupsv1.Members, join bool) {
 		for _, ms := range parts {
 			group := ms.GetGroup()
-			var changes []proc.PID
-			s.locked(func() {
-				for _, id := range ms.GetIds() {
-					pid := proc.PID{Node: from.Node, Incarnation: from.Incarnation, ID: id}
-					if join {
-						add(pr.members, group, pid)
-					} else {
-						remove(pr.members, group, pid)
-					}
-					changes = append(changes, pid)
+			changes := make([]proc.PID, len(ms.GetIds()))
+			for i, id := range ms.GetIds() {
+				pid := proc.PID{Node: from.Node, Incarnation: from.Incarnation, ID: id}
+				if join {
+					add(pr.members, group, pid)
+				} else {
+					remove(pr.members, group, pid)
 				}
-			})
+				changes[i] = pid
+			}
 			if join {
 				s.changed(group, changes, nil)
 			} else {
@@ -946,12 +945,12 @@ func relay(node, name string, scope proc.PID) func(*proc.Process[proto.Message])
 
 func (s *scope) inspect() map[string]string {
 	n := 0
-	for _, set := range s.groups {
+	for _, set := range s.view.groups {
 		n += len(set)
 	}
 	info := map[string]string{
 		"scope":    s.cfg.Scope,
-		"groups":   strconv.Itoa(len(s.groups)),
+		"groups":   strconv.Itoa(len(s.view.groups)),
 		"members":  strconv.Itoa(n),
 		"local":    strconv.Itoa(len(s.joined)),
 		"watchers": strconv.Itoa(len(s.watchers)),
