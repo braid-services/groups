@@ -23,7 +23,7 @@ bf513f98d389fe0a  scope.go reply: a message that is no call is answered with not
 # or a running timer, never both, and a timer that runs ends in the future.
 ad1ab8a59f6b6fef  scope.go retry: a wait with no timer has no peer without a relay to connect
 8076596292bca09c  scope.go retry: a wait's timer runs only while its peer has no relay
-97677ec6a594d2e2  scope.go member: a peer with no relay waits, its members dropped as it was lost, so dropPeer does nothing, and replace starts a relay, which declare, told of a newer incarnation, does as well
+97677ec6a594d2e2  scope.go member: a peer with no relay waits, its members dropped as it was lost, so dropPeer does nothing, and replace starts a relay, which reach, told of a newer incarnation, does as well
 
 # Fences and Downs implied by what came before.
 75e044acfed6e725  scope.go synced: a part that is not a first counts only over incomingVia, which the first took only if no older than via, and is not older than itself

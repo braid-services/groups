@@ -48,9 +48,9 @@ exits. `Local` lists the node's own.
   that any link takes, however many members
 - **Builds on:** proc's I01 (per-sender order), I21 (a monitor fires once,
   when it is due)
-- **Guards:** FuzzScopes, TestMembersAcrossNodes, TestMembership,
-  TestPartsFitALink, TestReplaced, TestReverseRetry, TestSplit,
-  TestSyncInParts, TestThreeNodes, TestUpdateInParts, TestWatch
+- **Guards:** FuzzScopes, TestConcurrentReads, TestMembersAcrossNodes,
+  TestMembership, TestPartsFitALink, TestReplaced, TestReverseRetry,
+  TestSplit, TestSyncInParts, TestThreeNodes, TestUpdateInParts, TestWatch
 - **FuzzScopes:** Copy, Own, Peers
 - **Broken on purpose:** `exitUntold`, a member's exit not told to the
   other nodes: TestMembersAcrossNodes, TestPartsFitALink, TestThreeNodes,
@@ -77,13 +77,12 @@ count until its successor's, which the new relay's hello brings, replaces
 it.
 
 - **Enforced by:** `synced` takes a Sync's first part only over a relay no
-  older than `peer.via` and `peer.incomingVia`, its other parts only over
-  `incomingVia`, and drops one of an older incarnation (`saw`);
+  older than `replica.via` and `replica.incomingVia`, its other parts only
+  over `incomingVia`, and drops one of an older incarnation (`saw`);
   `updated` takes an Update only over `via`, once a Sync counted. `newer`
   orders relays by incarnation, then id
 - **Builds on:** proc's I01 (per-sender order), I09 (an older incarnation
-  is fenced for good); and a node's process ids growing in spawn order,
-  which proc's `Node` keeps and no proc invariant states yet
+  is fenced for good), I44 (process ids grow in spawn order)
 - **Guards:** FuzzScopes, TestOlderIncarnation, TestStrayWritesAfterDrop,
   TestStrays, TestSyncOfAnEndedScope, TestSyncPartsOverOneRelay,
   TestUpdateBeforeSync, TestUpdateOfAnEndedScope
@@ -130,8 +129,8 @@ times `Retry` and another is lost or forgotten.
 - **Enforced by:** the relay ends with a `Lost` when its Hello fails, the
   scope it watches goes, or a send fails (`relay`); `lost` drops the
   peer's members and starts its wait; `hello` reaches a node at once, or
-  keeps its scope in `peer.hailed` while the relay asks; `member` drops
-  the members of an older incarnation; `outlasted` starts the count over;
+  keeps its scope in `connection.hailed` while the relay asks; `member`
+  drops the members of an older incarnation; `outlasted` starts the count over;
   `reach` starts the count of a wait that is `over` over, and `saw` that
   of a newer incarnation; `release` keeps the node's incarnation in its
   wait, and `forget` when it was last asked, and `add` starts a new peer
@@ -304,7 +303,7 @@ report replaces a relay. A watch that fails or ends starts again
 `Config.Retry` later.
 
 - **Enforced by:** `member`, `listing`, `unlist`, `forget` and `replace`;
-  `peer.answering` records a request from the peer independently of the
+  `interest.answering` records a request from the peer independently of the
   list; `hello` records the incarnation; `Start` checks and copies `Peers`;
   `down` starts the wait to watch again when the watch ends
 - **Builds on:** nothing of proc's beyond its `Membership` interface

@@ -210,7 +210,7 @@ bug runningWaitsPruned - $scope 's/return s\.peers\[n\] == nil && s\.over\(w\)/r
 # was over.
 bug forgetKeepsTime - $scope 's/\t\tw\.until = time\.Now\(\) \/\/ asked until now\n/\t\t_ = w\n/'
 # A node forgotten keeps no incarnation unless it was lost.
-bug forgetKeepsInc - $scope 's/\tw := s\.wait\(node\)\n\tw\.inc = max\(w\.inc, pr\.incarnation\)\n\ts\.locked/\tw := s.wait(node)\n\ts.locked/'
+bug forgetKeepsInc - $scope 's/\tw\.inc = max\(w\.inc, pr\.incarnation\)\n//'
 # A forgotten node's wait is not dropped when another node is lost.
 bug lostUnpruned - $scope 's/\ts\.prune\(\)\n\ts\.outlasted\(node, pr\)\n/\ts.outlasted(node, pr)\n/'
 # A forgotten node's wait is not dropped when another node is forgotten.
@@ -265,14 +265,14 @@ bug watchUnmonitored WatchEnd $groups 's/Ref: p\.Monitor\(sc\.pid\)/Ref: proc.Re
 # The scope keeps reading the caller's slice after Start.
 bug sharedPeers - $groups 's/\tcfg\.Peers = slices\.Clone\(cfg\.Peers\)\n//'
 # Unlisting cancels a retry owed to the other node.
-bug unlistDropsAnswer 'Copy|Peers' $scope 's/ && !pr\.answering && pr\.relay\.IsZero\(\)/ \&\& pr.relay.IsZero()/'
+bug unlistDropsAnswer 'Copy|Peers' $scope 's/!pr\.needed\(\) && pr\.relay\.IsZero\(\)/!pr.pinned \&\& pr.relay.IsZero()/'
 # A node Peers names is forgotten when Membership says it is gone.
 bug pinnedForgotten - $scope 's/\tcase !b\.GetUp\(\) && !pr\.pinned:/\tcase !b.GetUp():/'
 # A new membership watch's list adds to the last.
 bug listsAdd - $scope 's/\tfor node, pr := range s\.peers \{\n\t\ts\.unlist\(node, pr\)\n\t\}\n//'
 # Membership reporting the incarnation a node is known to have ends its
 # wait.
-bug sameIncNow - $scope 's/s\.declare\(node, false, inc > known\)/s.declare(node, false, inc >= known)/'
+bug sameIncNow - $scope 's/s\.reach\(node, inc > known\)/s.reach(node, inc >= known)/'
 # The incarnation a relay finds is not taken as the node's.
 bug foundUnseen - $scope 's/\ts\.saw\(node, pr, scope\.Incarnation\)\n\tif newer\(pr\.hailed, scope\) \{/\tif newer(pr.hailed, scope) {/'
 # Membership's news of a newer incarnation leaves a relay to an older one
