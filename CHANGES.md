@@ -1,11 +1,27 @@
 # Changes
 
-## Unreleased
+## v0.6.0 (2026-12-16)
+
+The messages in `braid.groups.v1` are unchanged. Check the mailboxes of
+watchers before upgrading.
+
+Requires [proc v0.6.0](https://github.com/braid-services/proc/releases/tag/v0.6.0).
+Its wire is compatible with v0.5.0, but `proc.Info` now contains a slice.
+Compare individual fields and use `proc.PID` rather than `proc.Info` as a map key.
+
+```sh
+go get braid.services/groups@v0.6.0
+```
+
+### Breaking
 
 - `Watch` requires an unbounded mailbox: omit `proc.WithMailboxLimit` for
   watchers. `Watch` refuses a bounded mailbox with `ErrBoundedMailbox`.
   It returns `proc.ErrType` for a mailbox that cannot take changes, even
   when the caller uses `proc.Self`.
+
+### Fixed
+
 - A new membership list or a change to `Select` no longer cancels a retry
   owed to a peer that asked this node.
 - The caller may reuse `Config.Peers` as soon as `Start` returns.

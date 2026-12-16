@@ -3,7 +3,7 @@ module braid.services/groups
 go 1.27.1
 
 require (
-	braid.services/proc v0.5.1-0.20261215083059-756967e12d66
+	braid.services/proc v0.6.0
 	google.golang.org/grpc v1.84.0
 	google.golang.org/protobuf v1.36.12
 )
