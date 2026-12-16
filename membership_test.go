@@ -80,6 +80,44 @@ func TestStartCopiesPeers(t *testing.T) {
 	})
 }
 
+// Select stops asking for b while the relay is still saying hello.
+// The relay keeps its place until it ends.
+func TestDeselectWhileAsking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, hold := holding(t, "a", "b")
+		a := c.Node("a")
+		mem := &members{up: []proc.Member{selected("b")}}
+		hold("a", &groupsv1.Hello{}, time.Second)
+		sa := start(t, a, groups.Config{Membership: mem, Select: takesSelected})
+		synctest.Wait()
+		mem.emit(proc.Member{Name: "b"}, true)
+		synctest.Wait()
+		wantPeers(t, a, sa, "b syncing")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		wantPeers(t, a, sa, "")
+	})
+}
+
+// A hello alone puts a retry on the books, even if a loses its relay
+// before b's first Sync.
+func TestReverseRetryBeforeSync(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, hold := holding(t, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		sa := start(t, a, groups.Config{})
+		hold("b", &groupsv1.Sync{}, 2*time.Second)
+		start(t, b, peers("a"))
+		synctest.Wait()
+		wantPeers(t, a, sa, "b syncing")
+		exit(t, a, relays(a)[0])
+		wantPeers(t, a, sa, "b unreachable")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		wantPeers(t, a, sa, "b syncing")
+	})
+}
+
 // A new list or a report Select skips cannot cancel a retry owed to b.
 // Guards I01, I03, I07.
 func TestReverseRetry(t *testing.T) {
