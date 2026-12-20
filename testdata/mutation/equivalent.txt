@@ -1,16 +1,16 @@
 # Mutants of the package that scripts/mutate.sh reports as living and that
-# are equivalent: nothing observable changes, or only which of the errors
-# the package's contract allows comes back. One a line, "key  why it is
+# are equivalent: nothing observable changes, or only which of the errors the
+# package's contract allows comes back. One a line, "key  why it is
 # equivalent", the key as the script prints it: the first 16 hex digits of
 # the SHA-1 of the file's name, the lines the mutant changes with two lines
-# around them, and the lines that replace them, with no line numbers. A
-# mutant whose hash an earlier one in the same file has, in line order,
-# gets "-n" appended, n counting from 2. An edit to those lines makes a new
-# key, and the survivor is judged again. The script never removes a defer
-# or go statement, a :=, a send or a return, or a statement directly in a
-# select case, but it empties a whole branch, those included. gremlins'
-# equivalent mutants are marked on their line instead: //nomutant:<type>
-# <reason>.
+# around them, and the lines that replace them, before the script repairs
+# any, with no line numbers. A mutant whose hash an earlier one in the same
+# file has, in line order, gets "-n" appended, n counting from 2. An edit to
+# those lines makes a new key, and the survivor is judged again. The script
+# never removes a defer or go statement, a :=, a send or a return, or a
+# statement directly in a select case, but it empties a whole branch, those
+# included. gremlins' equivalent mutants are marked on their line instead:
+# //nomutant:<type> <reason>.
 
 # Replies: proc's Reply to a message that is no call does nothing, and
 # returns ErrNotCall; the answer is the same from any process.
@@ -32,3 +32,6 @@ c47815d5da8541d6  scope.go down: a Down of a watcher's PID with another ref is i
 # The rest.
 b219df0a9bf7b32f  scope.go down: a log record only
 ada86e5c961c5aa2  scope.go relay: the hello's context is the relay's child, ended with the relay or at helloTimeout: only its timer is kept longer
+6ed7c8b665aa09f9  scope.go handle: a log record only
+8d07478ffec67dd0  scope.go synced: what an older incarnation's Sync said is kept, unread, until the next Sync's first part or the peer's end
+54e4a5594f1e16ed  scope.go down: the PID of a bridge that ended sends nothing more, and no process is given it again
