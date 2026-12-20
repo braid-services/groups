@@ -49,8 +49,9 @@ exits. `Local` lists the node's own.
 - **Builds on:** proc's I01 (per-sender order), I21 (a monitor fires once,
   when it is due)
 - **Guards:** FuzzScopes, TestConcurrentReads, TestMembersAcrossNodes,
-  TestMembership, TestPartsFitALink, TestReplaced, TestReverseRetry,
-  TestSplit, TestSyncInParts, TestThreeNodes, TestUpdateInParts, TestWatch
+  TestMembership, TestMonitorsLetGo, TestPartsFitALink, TestReplaced,
+  TestReverseRetry, TestSplit, TestSyncInParts, TestThreeNodes,
+  TestUpdateInParts, TestWatch
 - **FuzzScopes:** Copy, Own, Peers
 - **Broken on purpose:** `exitUntold`, a member's exit not told to the
   other nodes: TestMembersAcrossNodes, TestPartsFitALink, TestThreeNodes,
@@ -61,7 +62,9 @@ exits. `Local` lists the node's own.
   (Peers, 6 s).
   `syncPartsAlone`, each part of a Sync taken as the whole:
   TestPartsFitALink, TestSyncInParts. `oneBigPart`, a Sync or an Update in
-  one part, however large: TestPartsFitALink, TestSplit.
+  one part, however large: TestPartsFitALink, TestSplit. `leaverKept`, a
+  process in no group any more not forgotten, so joined again unwatched:
+  TestMonitorsLetGo.
 
 ## I02 A node's members are what its running scope said last
 
@@ -146,13 +149,15 @@ times `Retry` and another is lost or forgotten.
   TestHelloTimesOut, TestHelloWhileAsking, TestHungRelayForgotten,
   TestHungRelayReplaced, TestLongestRetry, TestLostBeforeSync,
   TestLostOfANewerScope, TestLostOfAnOlderScope,
+  TestLostWithWhatItsUpdatesAdded,
   TestNewerIncarnationWhileRelayRuns, TestRelayThatCannotSend,
   TestReplaced, TestReplacedRelayOutlastsWait, TestReplacedRelayUnheard,
   TestRestart, TestReverseRetry, TestRevivedOlderHello, TestShortRelays,
   TestSlowHellosBackOff, TestThreeNodes, TestUnreachable,
   TestWaitDroppedOnLoss, TestWaitsDropped, TestWriteWhileWaiting
 - **FuzzScopes:** Copy, Peers
-- **Broken on purpose:** `keptOnLost`, a lost node's members kept:
+- **Broken on purpose:** `updateKeptOnLost`, a lost node's members kept if
+  an Update added them: TestLostWithWhatItsUpdatesAdded. `keptOnLost`, all:
   TestAbsent, TestLostOfANewerScope, TestRestart,
   TestStrayWritesAfterDrop, TestThreeNodes, TestUnreachable; FuzzScopes
   (Copy, 10 s). `helloDropped`, a hello while the relay asks forgotten:
@@ -258,7 +263,8 @@ before stay in the mailbox.
   and `down` with all of them
 - **Builds on:** proc's I01 (per-sender order), I35 (a reply comes after
   what its callee sent before it)
-- **Guards:** FuzzScopes, TestWatch, TestWatcherExits
+- **Guards:** FuzzScopes, TestMonitorsLetGo, TestSyncTellsEachChangeOnce,
+  TestWatch, TestWatcherExits
 - **FuzzScopes:** Watched, Cancel
 - **Broken on purpose:** `watchedTwice`, a change sent once a watch:
   FuzzScopes, TestWatch; FuzzScopes (Watched, 1 s). `unwatchIgnored`, an
@@ -266,7 +272,9 @@ before stay in the mailbox.
   FuzzScopes (Cancel, 2 s). `exitLeavesWatches`, a watcher that exits kept
   as a watcher of all its groups but one, and `memberDownByAnyRef`, a Down
   of a member's PID taken as its member monitor's whatever its ref:
-  TestWatcherExits.
+  TestWatcherExits. `syncUnsorted`, a group of both Syncs told of twice:
+  TestSyncTellsEachChangeOnce. `exitedKept`, a Leave of a member that
+  exited told as another: TestMonitorsLetGo.
 
 ## I06 A watch ends with the Down of its Ref
 
@@ -282,7 +290,8 @@ returned receives none.
 - **Guards:** FuzzScopes, TestWatch
 - **FuzzScopes:** WatchEnd
 - **Broken on purpose:** `watchUnmonitored`, a watch with no monitor:
-  FuzzScopes, TestWatch; FuzzScopes (WatchEnd, 2 s).
+  FuzzScopes, TestWatch; FuzzScopes (WatchEnd, 2 s). `cancelMonitors`, a
+  `Cancel` that leaves the monitor: TestWatch.
 
 ## I07 Peers and Membership say which nodes are asked
 

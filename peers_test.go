@@ -821,6 +821,25 @@ func TestSyncPartsOverOneRelay(t *testing.T) {
 	})
 }
 
+// A node lost takes with it the members its Updates added since its Sync.
+// Guards I03.
+func TestLostWithWhatItsUpdatesAdded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		sa, sb := start(t, a, peers("b")), start(t, b, peers("a"))
+		synctest.Wait()
+		wantPeers(t, a, sa, "b synced")
+		p := idle(t, b)
+		join(t, sb, b, "g", p)
+		synctest.Wait()
+		same(t, "g, p in it", sa.Members("g"), p)
+		c.Partition("a", "b")
+		synctest.Wait()
+		same(t, "g, b lost", sa.Members("g"))
+	})
+}
+
 // A hello from a node that waits to be asked again ends the wait, whatever
 // scope it names: here one of another node's, which names none of b's.
 // Guards I03.

@@ -79,9 +79,77 @@ func TestWatch(t *testing.T) {
 		if c := w.next(t); c.GetGroup() != "down" {
 			t.Fatalf("after the scope's end: %v", c)
 		}
+		w.none(t) // the watch cancelled ends with no Down
 		if got := sb.Members("h"); len(got) != 0 {
 			t.Fatalf("an ended scope's members: %v", got)
 		}
+	})
+}
+
+// A Sync that replaces the last tells a watcher of each group once.
+// Guards I05.
+func TestSyncTellsEachChangeOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := proctest.New(t, "a", "b")
+		a, b := c.Node("a"), c.Node("b")
+		sb := start(t, b, groups.Config{})
+		sa := start(t, a, peers("b"))
+		synctest.Wait()
+		w := watch(t, a, sa)
+		w.start(t, a, "g")
+		w.start(t, a, "h")
+		send := sender(t, b) // as b's relay to a: newer than it, so it is heard
+		x, y := idle(t, b), idle(t, b)
+		sync := func(pid proc.PID) {
+			ids := []uint64{pid.ID}
+			send(sa.PID(), &groupsv1.Sync{Scope: sb.PID().Proto(), First: true, Groups: []*groupsv1.Members{{Group: "g", Ids: ids}, {Group: "h", Ids: ids}}})
+		}
+		sync(x)
+		wantChange(t, w.next(t), "g", []proc.PID{x}, nil)
+		wantChange(t, w.next(t), "h", []proc.PID{x}, nil)
+		sync(y)
+		wantChange(t, w.next(t), "g", []proc.PID{y}, []proc.PID{x})
+		wantChange(t, w.next(t), "h", []proc.PID{y}, []proc.PID{x})
+		w.none(t)
+	})
+}
+
+// The scope monitors a process while it is in a group or watches one, and
+// no longer; one that left and joined again is watched anew, and one that
+// exited has left already, for a Leave that comes late.
+// Guards I01, I05.
+func TestMonitorsLetGo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		sa := start(t, a, groups.Config{})
+		monitors := func(what string, want int) {
+			t.Helper()
+			synctest.Wait()
+			if info, _ := a.Process(sa.PID()); info.Monitors != want {
+				t.Fatalf("%s: the scope holds %d monitors, want %d", what, info.Monitors, want)
+			}
+		}
+		monitors("at first", 0)
+		p := idle(t, a)
+		join(t, sa, a, "g", p)
+		monitors("a member", 1)
+		leave(t, sa, a, "g", p)
+		monitors("a member that left", 0)
+		join(t, sa, a, "g", p)
+		monitors("a member again", 1)
+
+		w := watch(t, a, sa)
+		w.start(t, a, "g")
+		monitors("a watcher", 2)
+		w.stop(t, a, "g")
+		monitors("a watch cancelled", 1)
+		w.start(t, a, "g")
+
+		exit(t, a, p)
+		wantChange(t, w.next(t), "g", nil, []proc.PID{p})
+		same(t, "g once its member exited", sa.Members("g"))
+		leave(t, sa, a, "g", p)
+		w.none(t)
 	})
 }
 

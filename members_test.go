@@ -58,6 +58,23 @@ func TestMembersAcrossNodes(t *testing.T) {
 	})
 }
 
+// Groups lists them in order, however many there are.
+func TestGroupsInOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := proctest.New(t, "a").Node("a")
+		sa := start(t, a, groups.Config{})
+		p := idle(t, a)
+		var want []string
+		for i := range 32 {
+			want = append(want, fmt.Sprintf("g%02d", i))
+			join(t, sa, a, want[i], p)
+		}
+		if got := sa.Groups(); !slices.Equal(got, want) {
+			t.Fatalf("groups %v, want %v", got, want)
+		}
+	})
+}
+
 // Each read sees a whole change, even while the scope is writing it.
 // Guards I01.
 func TestConcurrentReads(t *testing.T) {

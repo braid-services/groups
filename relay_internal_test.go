@@ -58,3 +58,13 @@ func TestRelayThatCannotSend(t *testing.T) {
 		_ = a.Exit(t.Context(), scope.PID(), "done")
 	})
 }
+
+// A scope keeps no relay that ended.
+func TestEndedRelayLetGo(t *testing.T) {
+	pid := proc.PID{Node: "a", Incarnation: 1, ID: 7}
+	s := &scope{relays: map[proc.PID]string{pid: "b"}}
+	s.down(proc.Down{PID: pid})
+	if len(s.relays) != 0 {
+		t.Fatalf("relays kept: %v", s.relays)
+	}
+}
