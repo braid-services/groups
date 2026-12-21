@@ -1,5 +1,20 @@
 # Changes
 
+## v0.7.0 (2026-12-21)
+
+The API and the messages in `braid.groups.v1` are unchanged. Nodes on
+v0.6.0 and v0.7.0 can share a scope. A watcher that exits may leave
+notifications unread. If a final update matters, have the watcher
+acknowledge it before asking it to exit.
+
+Requires Go 1.27.5 and [proc v0.7.0](https://github.com/braid-services/proc/releases/tag/v0.7.0).
+`Receive` now reports an exit before queued mail. To finish queued work,
+ask the process to stop with a message rather than calling `Exit`.
+
+```sh
+go get braid.services/groups@v0.7.0
+```
+
 ## v0.6.0 (2026-12-16)
 
 The messages in `braid.groups.v1` are unchanged. Check the mailboxes of
